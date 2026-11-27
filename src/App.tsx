@@ -23,6 +23,7 @@ import { ScrollText, Download,
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  ArrowDownRight,
   LogIn,
   LogOut,
   CreditCard,
@@ -49,14 +50,17 @@ import { ScrollText, Download,
   Mail,
   Landmark,
   TrendingUp,
-  Wallet
+  Wallet,
+  History,
+  MessageSquare
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getDeterministicItem, VerifiedItem, RouteNode } from './types';
 import IndusLogo from './components/IndusLogo';
 import IndiaGovEmblem from './components/IndiaGovEmblem';
 import OpeningScheduleView from './components/OpeningScheduleView';
-import { StandbyCompaniesModal } from './components/StandbyCompaniesModal';
+import { StandbyCompaniesModal, STANDBY_COMPANIES } from './components/StandbyCompaniesModal';
+import { downloadTier2InvoicePdf, downloadNocCertificatePdf } from './utils/generateInvoicePdf';
 
 declare global {
   interface Window {
@@ -66,7 +70,7 @@ declare global {
 
 
 type SidebarTab = 'info' | 'cryptography' | 'routing' | 'document' | 'payments' | 'agreement' | 'license';
-type PaymentSubTab = 'info' | 'details' | 'upgrade';
+type PaymentSubTab = 'info' | 'details' | 'upgrade' | 'history';
 
 interface RouteState {
   tab: SidebarTab;
@@ -99,6 +103,9 @@ function parseStateFromPath(pathname: string): RouteState {
   }
   if (path === '/team') {
     return { tab: 'info', paymentSub: 'info', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
+  }
+  if (path === '/payments/history' || path === '/payments/payment-history') {
+    return { tab: 'payments', paymentSub: 'history', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
   }
   if (path === '/payments/details') {
     return { tab: 'payments', paymentSub: 'details', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
@@ -133,6 +140,7 @@ function getPathForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: 
     case 'license':
       return '/license';
     case 'payments':
+      if (paymentSub === 'history') return '/payments/history';
       if (paymentSub === 'details') return '/payments/details';
       if (paymentSub === 'upgrade') return '/payments/upgrade';
       return '/payments/info';
@@ -160,11 +168,12 @@ function getTitleForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?:
     case 'license':
       return 'Indus Limited | Commercial License Assessment - Access Portal';
     case 'payments':
+      if (paymentSub === 'history') return 'Indus Limited | Payment History - Access Portal';
       if (paymentSub === 'details') return 'Indus Limited | Payment Details - Access Portal';
       if (paymentSub === 'upgrade') return 'Indus Limited | Upgrade Tier - Access Portal';
       return 'Indus Limited | Payments - Access Portal';
     case 'cryptography':
-      return 'Indus Limited | Security Log - Access Portal';
+      return 'Indus Limited | Profile Security - Access Portal';
     case 'routing':
       return 'Indus Limited | Transit Track - Access Portal';
     default:
@@ -194,8 +203,8 @@ export default function App() {
   const [paymentSubTab, setPaymentSubTab] = useState<PaymentSubTab>(initialRoute.paymentSub);
   const [showOpeningSchedule, setShowOpeningSchedule] = useState<boolean>(initialRoute.showOpeningSchedule || false);
   const [tierUpgradeSubmitted, setTierUpgradeSubmitted] = useState(true);
-  const [selectedUpgradeTier, setSelectedUpgradeTier] = useState<'tier1' | 'tier2'>('tier2');
-  const [upgradeSubmittedTier, setUpgradeSubmittedTier] = useState<'tier1' | 'tier2'>('tier2');
+  const [selectedUpgradeTier, setSelectedUpgradeTier] = useState<'tier1' | 'tier2' | 'tier3'>('tier1');
+  const [upgradeSubmittedTier, setUpgradeSubmittedTier] = useState<'tier1' | 'tier2' | 'tier3'>('tier1');
   const [tierUpgradeReviewStatus, setTierUpgradeReviewStatus] = useState<'pending' | 'approved' | 'paid'>('approved');
   const [tierPaymentSuccessId, setTierPaymentSuccessId] = useState<string | null>(null);
   const [showTierPaymentModal, setShowTierPaymentModal] = useState(false);
@@ -205,8 +214,11 @@ export default function App() {
   const [tierInstallmentStage, setTierInstallmentStage] = useState<'advance_due' | 'advance_paid' | 'fully_paid'>('fully_paid');
   const [tierAdvancePaidId, setTierAdvancePaidId] = useState<string | null>('UPI/629841059284/YESB');
   const [tierFinalPaidId, setTierFinalPaidId] = useState<string | null>('NEFT/SBIN0000042/849201948102');
+  const [paymentHistorySearch, setPaymentHistorySearch] = useState('');
+  const [paymentHistoryMethodFilter, setPaymentHistoryMethodFilter] = useState<string>('ALL');
   const [showTierUpgradeModal, setShowTierUpgradeModal] = useState(false);
   const [showTierRequestModal, setShowTierRequestModal] = useState(false);
+  const [showTier2InvoiceModal, setShowTier2InvoiceModal] = useState(false);
   const [isTierAgreementChecked, setIsTierAgreementChecked] = useState(true);
   const [upgradeTrackingCode, setUpgradeTrackingCode] = useState('IL-UPG-7983-2026-WB');
   const [upgradeSubmissionDate, setUpgradeSubmissionDate] = useState('October 11, 2026');
@@ -226,15 +238,15 @@ export default function App() {
   const TIER2_ADVANCE_AMOUNT = 17000;
   const TIER2_REMAINING_AMOUNT = 100000;
 
-  const calculateUpgradeCost = (tier: 'tier1' | 'tier2' = selectedUpgradeTier) => {
-    const grossPrice = tier === 'tier1' ? TIER1_PRICE : TIER2_PRICE;
+  const calculateUpgradeCost = (tier: 'tier1' | 'tier2' | 'tier3' = selectedUpgradeTier) => {
+    const grossPrice = tier === 'tier1' ? TIER1_PRICE : tier === 'tier2' ? TIER2_PRICE : PAID_EARLIER_AMOUNT;
     const basePaidDeduction = PAID_EARLIER_AMOUNT;
     const biddingDeduction = includeBiddingCredit ? BIDDING_ACCOMMODATION_AMOUNT : 0;
     // Rule: Court Agreement Processing cannot be selected in tier 2; all can be selected in tier 1
     const isCourtEligible = tier === 'tier1';
     const courtDeduction = (isCourtEligible && includeCourtCredit) ? COURT_ACCOMMODATION_AMOUNT : 0;
     const totalDeductions = basePaidDeduction + biddingDeduction + courtDeduction;
-    const netPayable = grossPrice - totalDeductions;
+    const netPayable = Math.max(0, grossPrice - totalDeductions);
     return {
       tier,
       grossPrice,
@@ -273,13 +285,25 @@ export default function App() {
   const [isContractCancelled, setIsContractCancelled] = useState(false);
   const [isLienAcknowledged, setIsLienAcknowledged] = useState(true);
   const [isLicenseTransferRequested, setIsLicenseTransferRequested] = useState(true);
-  const [licenseReviewSubmitted, setLicenseReviewSubmitted] = useState(false);
+  const [licensesList, setLicensesList] = useState([
+    { id: 'liquor', name: 'Liquor License', category: 'West Bengal State Excise & Bar Permit', last4: '7419', status: 'Active' as 'Active' | 'Revoked' },
+    { id: 'rss', name: 'RSS', category: 'Restaurant & Commercial Hospitality Registration', last4: '3924', status: 'Active' as 'Active' | 'Revoked' },
+    { id: 'food', name: 'Food License', category: 'FSSAI Commercial Food Safety License', last4: '0031', status: 'Active' as 'Active' | 'Revoked' },
+    { id: 'tax', name: 'Tax Receipt', category: 'Municipal & Commercial Property Tax Receipt', last4: '6158', status: 'Active' as 'Active' | 'Revoked' },
+    { id: 'pcc', name: 'PCC', category: 'Police Clearance Certificate (West Bengal Police)', last4: '8204', status: 'Active' as 'Active' | 'Revoked' },
+    { id: 'gst', name: 'GST', category: 'Goods & Services Tax Registration', last4: '5942', status: 'Active' as 'Active' | 'Revoked' },
+  ]);
+  const [revokeLicenseTarget, setRevokeLicenseTarget] = useState<string | null>(null);
   const [showContactModal, setShowContactModal] = useState(false);
   const [contactFormSubmitted, setContactFormSubmitted] = useState(false);
   const [contactCategory, setContactCategory] = useState('License Transfer & Review');
   const [contactEmail, setContactEmail] = useState('milan.biswas@indus-mail.com');
   const [contactPhone, setContactPhone] = useState('+91 98300 24819');
   const [contactMessage, setContactMessage] = useState('');
+  const [securityContactCategory, setSecurityContactCategory] = useState('General Complaint');
+  const [securityContactSubject, setSecurityContactSubject] = useState('');
+  const [securityContactMessage, setSecurityContactMessage] = useState('');
+  const [securityContactSubmitted, setSecurityContactSubmitted] = useState(false);
   const [revokeSuccessMessage, setRevokeSuccessMessage] = useState(false);
   const [selectedRevokeItems, setSelectedRevokeItems] = useState<string[]>([
     'agreement_base',
@@ -504,10 +528,12 @@ export default function App() {
     }
   };
 
-  const openTierRequestModal = (tier: 'tier1' | 'tier2') => {
+  const openTierRequestModal = (tier: 'tier1' | 'tier2' | 'tier3') => {
     if (isContractCancelled) return;
     setSelectedUpgradeTier(tier);
-    setCalculatorTier(tier);
+    if (tier !== 'tier3') {
+      setCalculatorTier(tier);
+    }
     setIsTierAgreementChecked(false);
     setShowTierRequestModal(true);
   };
@@ -700,6 +726,40 @@ export default function App() {
   const handlePrint = () => {
     if (isContractCancelled) return;
     window.print();
+  };
+
+  // Effect to manage body class for single-page print isolation and Esc key close
+  useEffect(() => {
+    if (showTier2InvoiceModal) {
+      document.body.classList.add('tier2-invoice-modal-open');
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          setShowTier2InvoiceModal(false);
+        }
+      };
+      window.addEventListener('keydown', handleKeyDown);
+      return () => {
+        document.body.classList.remove('tier2-invoice-modal-open');
+        window.removeEventListener('keydown', handleKeyDown);
+      };
+    }
+  }, [showTier2InvoiceModal]);
+
+  const handlePrintTier2Invoice = () => {
+    window.print();
+  };
+
+  const handleDownloadTier2Invoice = () => {
+    void downloadTier2InvoicePdf({
+      tierAdvancePaidId,
+      tierFinalPaidId,
+    });
+  };
+
+  const handleDownloadNocCertificate = () => {
+    void downloadNocCertificatePdf({
+      trackingCode: upgradeTrackingCode,
+    });
   };
 
   // Modern corporate color badges based on category/type
@@ -1124,26 +1184,81 @@ export default function App() {
                   <FileBadge className="w-4 h-4" />
                   <span>License</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => navigateTo('payments', paymentSubTab)}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm w-full text-left ${activeSidebarTab === 'payments' ? 'bg-emerald-50 text-[#007a3e] font-bold' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>Payments</span>
-                  {!isContractCancelled && !paymentSuccessId && (
-                    <span className="ml-auto flex items-center justify-center px-2 py-0.5 bg-red-50 text-red-600 border border-red-100 rounded-full text-[10px] font-bold tracking-wide shadow-sm animate-pulse">
-                      DUE
-                    </span>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('payments', paymentSubTab)}
+                    className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm w-full text-left ${activeSidebarTab === 'payments' ? 'bg-emerald-50 text-[#007a3e] font-bold' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    <span>Payments</span>
+                    {tierInstallmentStage === 'fully_paid' ? (
+                      <span className="ml-auto flex items-center justify-center px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-bold tracking-wide">
+                        PAID
+                      </span>
+                    ) : !isContractCancelled && !paymentSuccessId ? (
+                      <span className="ml-auto flex items-center justify-center px-2 py-0.5 bg-red-50 text-red-600 border border-red-100 rounded-full text-[10px] font-bold tracking-wide shadow-sm animate-pulse">
+                        DUE
+                      </span>
+                    ) : null}
+                  </button>
+
+                  {/* Submenu under Payments in Left Sidebar */}
+                  {activeSidebarTab === 'payments' && (
+                    <div className="ml-6 mt-1 flex flex-col gap-1 border-l-2 border-emerald-300/80 pl-2.5 py-1 animate-in fade-in duration-200">
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('payments', 'info')}
+                        className={`text-xs py-1.5 px-2 rounded-lg text-left transition-colors font-medium flex items-center gap-2 cursor-pointer ${
+                          paymentSubTab === 'info' ? 'bg-emerald-100/80 text-emerald-950 font-bold' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                        }`}
+                      >
+                        <CreditCard className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Payment Info</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('payments', 'history')}
+                        className={`text-xs py-1.5 px-2 rounded-lg text-left transition-colors font-medium flex items-center justify-between cursor-pointer ${
+                          paymentSubTab === 'history' ? 'bg-emerald-100/80 text-emerald-950 font-bold' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <History className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Payment History</span>
+                        </div>
+                        <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-emerald-200 text-emerald-900 font-extrabold">10</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('payments', 'details')}
+                        className={`text-xs py-1.5 px-2 rounded-lg text-left transition-colors font-medium flex items-center gap-2 cursor-pointer ${
+                          paymentSubTab === 'details' ? 'bg-emerald-100/80 text-emerald-950 font-bold' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Calculator className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Monthly Details</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('payments', 'upgrade')}
+                        className={`text-xs py-1.5 px-2 rounded-lg text-left transition-colors font-medium flex items-center gap-2 cursor-pointer ${
+                          paymentSubTab === 'upgrade' ? 'bg-emerald-100/80 text-emerald-950 font-bold' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                        }`}
+                      >
+                        <ArrowUpRight className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>Upgrade Tier</span>
+                      </button>
+                    </div>
                   )}
-                </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => navigateTo('cryptography')}
                   className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm w-full text-left ${activeSidebarTab === 'cryptography' ? 'bg-emerald-50 text-[#007a3e] font-bold' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
                 >
                   <Lock className="w-4 h-4" />
-                  <span>Security Log</span>
+                  <span>Profile Security</span>
                 </button>
                 {selectedItem?.transitRoute && (
                   <button
@@ -1337,13 +1452,20 @@ export default function App() {
                                 </div>
                               </div>
 
-                              <div className="relative z-10 grid grid-cols-2 lg:grid-cols-5 gap-4 mt-4 pt-6 border-t border-slate-200/50">
+                              <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mt-4 pt-6 border-t border-slate-200/50">
                                 {Object.entries(selectedItem.specifications).slice(0, 4).map(([key, value], idx) => (
                                   <div key={idx} className="flex flex-col gap-1">
                                     <span className="text-xs font-medium text-slate-500">{key}</span>
                                     <span className="text-sm font-bold text-slate-800 truncate">{value}</span>
                                   </div>
                                 ))}
+                                <div className="flex flex-col gap-1">
+                                  <span className="text-xs font-medium text-slate-500">Active Contract</span>
+                                  <span className="text-sm font-bold text-[#007a3e] flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                                    <span>Tier 2</span>
+                                  </span>
+                                </div>
                                 <div className="flex flex-col gap-1">
                                   <span className="text-xs font-medium text-slate-500">Estimated Opening Date</span>
                                   <div className="flex items-center gap-2 flex-wrap">
@@ -1376,72 +1498,207 @@ export default function App() {
                         )}
 
 
-                        <div className="flex items-center justify-between border-b border-slate-200/50 pb-4 mt-2">
-                          <h3 className="text-lg font-display font-bold text-slate-900">Owner Details</h3>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          {[
-                            ['Name', 'Milan Biswas'],
-                            ['Address', 'Bagangram North 24 Parganes'],
-                            ['Pin code', '743251'],
-                            ['Nominee', 'Usha Rani Biswas'],
-                            ['Relationship Of nominee', 'Mother'],
-                            ['Company agreement', 'Verified'],
-                            ['Government Court Agreement', paymentSuccessId ? 'Active Processing' : 'Not yet started']
-                          ].map(([key, value], idx) => (
-                            <div key={idx} className="flex flex-col gap-1 py-4 border-b border-slate-100">
-                              <span className="text-xs font-medium text-slate-500">{key}</span>
-                              <span className="text-sm font-bold text-slate-800">{value}</span>
+                        {/* Company Agreement (New RSPD Protocol) & Court Agreement Status */}
+                        <div className="bg-white text-slate-900 p-6 sm:p-7 rounded-3xl border border-slate-200/90 shadow-sm flex flex-col gap-5 mt-4">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
+                            <div className="flex items-start gap-3.5">
+                              <div className="p-3 rounded-2xl bg-indigo-50 text-indigo-600 shadow-2xs mt-0.5 border border-indigo-100/80">
+                                <FileText className="w-5 h-5 text-indigo-600" />
+                              </div>
+                              <div>
+                                <div className="flex items-center gap-2 flex-wrap mb-1.5">
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                    Agreement Information
+                                  </span>
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold text-amber-900 bg-amber-50 border border-amber-200">
+                                    New RSPD Protocol
+                                  </span>
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 flex items-center gap-1">
+                                    <Check className="w-3 h-3 stroke-[3]" />
+                                    All Payments Completed
+                                  </span>
+                                </div>
+                                <h4 className="text-lg sm:text-xl font-display font-bold text-slate-900 tracking-tight">
+                                  Company Agreement & Court Agreement Status
+                                </h4>
+                                <p className="text-xs text-slate-500 mt-1 leading-relaxed max-w-2xl">
+                                  The company agreement under the <strong className="text-slate-900 font-bold">New RSPD Protocol (5 Year Contract)</strong> is completed. The government court agreement has started and is currently processing.
+                                </p>
+                              </div>
                             </div>
-                          ))}
-                        </div>
+                            <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
+                              <span className="text-[11px] font-mono text-indigo-700 bg-indigo-50 px-3 py-1.5 rounded-xl border border-indigo-100 font-bold">
+                                Protocol: RSPD-2026-AGR
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => navigateTo('payments', 'history')}
+                                className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs border border-slate-200 shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <History className="w-3.5 h-3.5 text-emerald-600" />
+                                <span>Payment History</span>
+                              </button>
+                            </div>
+                          </div>
 
-                        <div className="flex items-center justify-between border-b border-slate-200/50 pb-4 mt-6">
-                          <h3 className="text-lg font-display font-bold text-slate-900">Complete Specifications</h3>
-                          <button
-                            type="button"
-                            onClick={openCertificateView}
-                            className="text-xs font-bold text-emerald-600 hover:text-emerald-700 flex items-center gap-1.5 transition-colors cursor-pointer bg-emerald-50/50 px-3 py-1.5 rounded-full border border-emerald-100 shadow-sm"
-                          >
-                            <Printer className="w-4 h-4" />
-                            Print Warrant
-                          </button>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          {Object.entries(selectedItem.specifications).map(([key, value], idx) => (
-                            <div key={idx} className="flex flex-col gap-1 py-4 border-b border-slate-100">
-                              <span className="text-xs font-medium text-slate-500">{key}</span>
-                              <span className="text-sm font-bold text-slate-800">{value}</span>
+                          {/* Two Status Boxes: Company Agreement & Court Agreement */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {/* 1. Company Agreement Status */}
+                            <div className="p-5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 flex flex-col justify-between gap-3.5 transition-all">
+                              <div>
+                                <div className="flex items-center justify-between gap-2 mb-2">
+                                  <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
+                                    <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                    Company Agreement
+                                  </span>
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                                    <Check className="w-3 h-3 text-emerald-700 stroke-[3]" />
+                                    Completed • 5 Year Contract
+                                  </span>
+                                </div>
+                                <h5 className="text-sm font-bold text-slate-900 mb-1">
+                                  Company Agreement Completed (5 Year Contract)
+                                </h5>
+                                <p className="text-xs text-slate-600 leading-relaxed">
+                                  The company agreement under the <strong className="text-slate-900">New RSPD Protocol</strong> for Milan Biswas is completed and formalized as a <strong className="text-emerald-800">5 Year Contract</strong>.
+                                </p>
+                              </div>
+                              <div className="pt-3 border-t border-emerald-200/60 flex items-center justify-between text-xs">
+                                <span className="text-slate-500 font-medium">Current Phase:</span>
+                                <span className="font-bold text-emerald-800 bg-emerald-100/80 px-2.5 py-0.5 rounded-md border border-emerald-300 flex items-center gap-1">
+                                  Completed (5 Year Contract)
+                                </span>
+                              </div>
                             </div>
-                          ))}
+
+                            {/* 2. Court Agreement Status */}
+                            <div className="p-5 rounded-2xl bg-amber-50/30 border border-amber-200/80 flex flex-col justify-between gap-3.5 transition-all">
+                              <div>
+                                <div className="flex items-center justify-between gap-2 mb-2">
+                                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                                    Court Agreement
+                                  </span>
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
+                                    <Clock className="w-3 h-3 text-amber-700" />
+                                    Status: Processing (20%)
+                                  </span>
+                                </div>
+                                <h5 className="text-sm font-bold text-slate-900 mb-1">
+                                  Government Court Agreement Processing
+                                </h5>
+                                <p className="text-xs text-slate-600 leading-relaxed">
+                                  The company agreement is complete. The government court agreement proceedings, notarization, stamp duty, and magistrate registration have <strong className="text-slate-900">started and are currently processing (20% complete)</strong>.
+                                </p>
+                                <div className="mt-3 flex flex-col gap-1.5">
+                                  <div className="flex items-center justify-between text-[11px] font-bold">
+                                    <span className="text-slate-500">Processing Progress</span>
+                                    <span className="font-mono text-amber-800">20%</span>
+                                  </div>
+                                  <div className="w-full h-2 bg-amber-100 rounded-full overflow-hidden border border-amber-200/80">
+                                    <div className="h-full bg-amber-500 rounded-full" style={{ width: '20%' }}></div>
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="pt-3 border-t border-amber-200/60 flex items-center justify-between text-xs">
+                                <span className="text-slate-500 font-medium">Current Status:</span>
+                                <span className="font-bold text-amber-900 bg-amber-100/80 px-2.5 py-0.5 rounded-md border border-amber-300 flex items-center gap-1">
+                                  Processing • 20%
+                                </span>
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     )}
 
                     {activeSidebarTab === 'document' && (
                       <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                        <div className="flex items-center justify-between border-b border-slate-200/50 pb-4">
-                          <h3 className="text-lg font-display font-bold text-slate-900">Document Verification</h3>
-                        </div>
-                        <div className="flex flex-col items-center justify-center text-center py-10 px-4 border-b border-slate-100 pb-16">
-                          <div className="w-20 h-20 bg-emerald-50 rounded-full flex items-center justify-center mb-6 ring-8 ring-emerald-50/50">
-                            <FileCheck className="w-10 h-10 text-emerald-600" />
+                        {/* Page Header */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/60 pb-5">
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-3 flex-wrap">
+                              <h3 className="text-xl font-display font-bold text-slate-900">User Documents & Status</h3>
+                              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-xs flex items-center gap-1.5">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                7 of 7 Verified
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500">
+                              Submitted identity, banking, residential, and police verification documents for Milan Biswas.
+                            </p>
                           </div>
-                          <h2 className="text-2xl font-bold text-slate-800 mb-3">All Documents Verified</h2>
-                          <p className="text-slate-500 max-w-md mx-auto leading-relaxed">
-                            Your submitted documents have been successfully reviewed and verified by the administration. Any necessary information or future updates regarding your paperwork will be visible here.
-                          </p>
-                          
-                          <div className="mt-8 bg-blue-50/70 border border-blue-100 rounded-2xl p-5 text-left max-w-lg mx-auto flex items-start gap-4 w-full shadow-sm animate-in fade-in slide-in-from-bottom-2">
-                            <div className="w-10 h-10 rounded-full bg-blue-100/80 flex items-center justify-center shrink-0 border border-blue-200">
-                              <Clock className="w-5 h-5 text-blue-700" />
-                            </div>
-                            <div className="flex flex-col gap-1.5">
-                              <h4 className="text-sm font-bold text-slate-800">Pending Action: Signature</h4>
-                              <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                                The only remaining step is the signature of Milan Biswas, which will be obtained at the Barasat Court once the date is announced. The user will not be required to visit the court.
-                              </p>
-                            </div>
+                        </div>
+
+                        {/* Documents List */}
+                        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+                          <div className="divide-y divide-slate-100">
+                            {[
+                              {
+                                id: 'aadhar',
+                                name: 'Aadhaar Card',
+                                detail: 'UIDAI National Identity',
+                                status: 'Verified',
+                              },
+                              {
+                                id: 'pan',
+                                name: 'PAN Card',
+                                detail: 'Income Tax Department • Permanent Account Number',
+                                status: 'Verified',
+                              },
+                              {
+                                id: 'voter',
+                                name: 'Voter Card',
+                                detail: 'Election Commission of India (EPIC)',
+                                status: 'Verified',
+                              },
+                              {
+                                id: 'bank',
+                                name: 'Bank Account',
+                                detail: 'State Bank of India (SBI), Bangaon Branch',
+                                status: 'Verified',
+                              },
+                              {
+                                id: 'address',
+                                name: 'Address Proof',
+                                detail: 'Bagangram, North 24 Parganas, West Bengal',
+                                status: 'Verified',
+                              },
+                              {
+                                id: 'residential',
+                                name: 'Residential Certificate',
+                                detail: 'District Authority Residential Verification',
+                                status: 'Verified',
+                              },
+                              {
+                                id: 'police',
+                                name: 'Police Verification',
+                                detail: 'West Bengal Police Clearance Report',
+                                status: 'Verified',
+                              },
+                            ].map((doc) => (
+                              <div
+                                key={doc.id}
+                                className="p-5 sm:px-6 flex items-center justify-between gap-4 hover:bg-slate-50/60 transition-colors"
+                              >
+                                <div className="flex items-start sm:items-center gap-4">
+                                  <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#007a3e] border border-emerald-200 flex items-center justify-center shrink-0">
+                                    <FileCheck className="w-5 h-5" />
+                                  </div>
+                                  <div className="flex flex-col gap-0.5">
+                                    <span className="text-sm sm:text-base font-bold text-slate-900">
+                                      {doc.name}
+                                    </span>
+                                    <span className="text-xs text-slate-500">{doc.detail}</span>
+                                  </div>
+                                </div>
+
+                                <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5 shrink-0">
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                  <span>{doc.status}</span>
+                                </span>
+                              </div>
+                            ))}
                           </div>
                         </div>
                       </div>
@@ -1449,8 +1706,20 @@ export default function App() {
 
                     {activeSidebarTab === 'agreement' && (
                       <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                        <div className="border-b border-slate-200/50 pb-4">
-                          <h3 className="text-lg font-display font-bold text-slate-900">Agreement & Roles</h3>
+                        {/* Page Header */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/60 pb-5">
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-3 flex-wrap">
+                              <h3 className="text-xl font-display font-bold text-slate-900">Agreement & Roles</h3>
+                              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-xs flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                Tier 2 Active • New RSPD Protocol
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500">
+                              Rules, regulations, and governance obligations of your active Tier 2 agreement, alongside the 10 pre-approved standby companies.
+                            </p>
+                          </div>
                         </div>
 
                         {/* Revocation notice banner */}
@@ -1465,308 +1734,172 @@ export default function App() {
                             </div>
                           </div>
                         )}
-                        
-                        <div className="flex flex-col gap-6">
-                          {/* CRITICAL WARNING BANNER: FINAL NOTICE */}
-                          <div className="rounded-3xl border-2 border-rose-500/50 bg-gradient-to-br from-rose-500/[0.1] via-amber-500/[0.06] to-slate-900/[0.04] p-6 md:p-8 shadow-lg relative overflow-hidden">
-                            <div className="flex flex-col gap-5 relative z-10">
-                              <div className="flex items-start sm:items-center gap-3.5">
-                                <div className="w-12 h-12 rounded-2xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-md">
-                                  <ShieldAlert className="w-6 h-6" />
-                                </div>
-                                <div className="flex flex-col gap-1">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-widest bg-rose-600 text-white shadow-2xs">
-                                      CRITICAL FINAL DIRECTIVE
-                                    </span>
-                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-100 text-rose-900 border border-rose-300">
-                                      ZERO FURTHER TOLERANCE FOR REVERSALS
-                                    </span>
-                                  </div>
-                                  <h4 className="text-xl sm:text-2xl font-display font-black text-rose-950 tracking-tight mt-0.5">
-                                    Think about what you will do now — if you do anything this time, the company will not cooperate again
-                                  </h4>
-                                </div>
+
+                        {/* SECTION 1: ACTIVE AGREEMENT RULES & REGULATIONS */}
+                        <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-xs flex flex-col gap-6">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#007a3e] border border-emerald-200 flex items-center justify-center shrink-0">
+                                <Scale className="w-5 h-5" />
                               </div>
-
-                              <div className="p-4 sm:p-5 rounded-2xl bg-white/90 backdrop-blur-xs border border-rose-200 text-xs sm:text-sm text-slate-800 leading-relaxed flex flex-col gap-2.5 shadow-xs">
-                                <p className="font-semibold text-rose-950">
-                                  Official Notice to Agreement Partner (Milan Biswas):
-                                </p>
-                                <p>
-                                  You have repeatedly altered, reconsidered, and reversed your decisions regarding this agreement and venue tenure. Please be officially advised: <strong>You will NOT be given the opportunity again and again. Think very carefully about what you will do now. If you do anything this time—any premature cancellation, legal revocation, payment dispute, or operational hesitation—the company will not cooperate again under any circumstances.</strong>
-                                </p>
-                                <p className="text-slate-700">
-                                  Upon any further cancellation or revocation, 100% of the bar & club premises, operational infrastructure, furniture, bar counters, and commercial rights will be <strong>immediately and permanently handed over to 10 pre-approved standby companies and startups</strong>. All these institutional entities have already formally applied for this venue, cleared financial escrow verification, and stand ready to make the appropriate payment immediately.
-                                </p>
-                              </div>
-
-                              {/* PREMIUM STANDBY COMPANIES ACTION BANNER */}
-                              <div className="rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border border-slate-800 p-4 sm:p-5 text-white shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden">
-                                <div className="absolute top-0 right-0 w-64 h-32 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none"></div>
-                                <div className="flex items-center gap-3.5 relative z-10">
-                                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-500/20 to-emerald-500/20 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0 shadow-inner">
-                                    <Building2 className="w-5 h-5 text-emerald-400" />
-                                  </div>
-                                  <div className="flex flex-col gap-0.5">
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                      <span className="text-sm font-bold text-white tracking-wide">
-                                        10 Pre-Approved Standby Corporate Takeover Entities
-                                      </span>
-                                      <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                                        Escrow & Solvency Cleared
-                                      </span>
-                                    </div>
-                                    <p className="text-xs text-slate-300 leading-snug">
-                                      Institutional F&B conglomerates, national chains & luxury nightlife groups prepared for instant handover. Click to inspect all entities.
-                                    </p>
-                                  </div>
-                                </div>
-
-                                <button
-                                  type="button"
-                                  onClick={() => setShowStandbyCompaniesModal(true)}
-                                  className="relative z-10 group flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-[#007a3e] hover:from-emerald-500 hover:to-emerald-600 text-white font-bold text-xs sm:text-sm shadow-lg hover:shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer shrink-0 border border-emerald-400/30"
-                                >
-                                  <Building2 className="w-4 h-4 text-emerald-200 group-hover:scale-110 transition-transform" />
-                                  <span>View Companies</span>
-                                  <span className="px-1.5 py-0.5 text-[10px] font-black rounded-md bg-white/20 text-white">10</span>
-                                  <ChevronRight className="w-4 h-4 text-emerald-200 group-hover:translate-x-0.5 transition-transform" />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* 1. OFFICIAL NOC & VENUE CLEARANCE CARD */}
-                          <div className="bg-white rounded-3xl border border-slate-200/90 p-6 md:p-8 shadow-sm flex flex-col gap-6 relative overflow-hidden">
-                            <div className="flex items-start justify-between gap-4 flex-wrap pb-4 border-b border-slate-100">
-                              <div className="flex items-center gap-4">
-                                <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-[#007a3e] flex items-center justify-center shrink-0 border border-emerald-100">
-                                  <FileCheck className="w-7 h-7" />
-                                </div>
-                                <div className="flex flex-col gap-1">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-widest bg-emerald-100 text-[#007a3e] border border-emerald-200">
-                                      STATUTORY NOC GRANTED
-                                    </span>
-                                    <span className="text-xs font-mono font-bold text-slate-500">
-                                      REF: INDUS-NOC-WB27-7983
-                                    </span>
-                                  </div>
-                                  <h4 className="text-xl sm:text-2xl font-display font-bold text-slate-900">
-                                    Official NOC • Designated Luxury Bar & Club Venue Details
-                                  </h4>
-                                </div>
-                              </div>
-
-                              <div className="px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono font-bold text-slate-700">
-                                Venue Clearance: Authorized
-                              </div>
-                            </div>
-
-                            {/* NOC Scope & Venue Specifications */}
-                            <div className="flex flex-col gap-4 text-xs sm:text-sm text-slate-700 leading-relaxed">
-                              <p>
-                                This <strong>No Objection Certificate (NOC)</strong> is officially granted strictly for the commercial establishment, lawful possession, and operational management of the designated <strong>Luxury Bar & Club</strong>. Under this clearance, the authorized agreement partner is legally permitted to execute interior development, acoustic installation, bar counter establishment, culinary kitchen operations, excise liquor service, and entertainment hospitality.
-                              </p>
-
-                              {/* Key Venue Meta Badges */}
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
-                                <div className="flex flex-col gap-0.5">
-                                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Designated Venue</span>
-                                  <span className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                                    <Wine className="w-3.5 h-3.5 text-[#007a3e]" /> Luxury Bar & Club
-                                  </span>
-                                </div>
-                                <div className="flex flex-col gap-0.5">
-                                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Authorized Partner</span>
-                                  <span className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                                    <BadgeCheck className="w-3.5 h-3.5 text-[#007a3e]" /> Milan Biswas
-                                  </span>
-                                </div>
-                                <div className="flex flex-col gap-0.5">
-                                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Corporate Entity</span>
-                                  <span className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                                    <Building2 className="w-3.5 h-3.5 text-[#007a3e]" /> Indus Limited
-                                  </span>
-                                </div>
-                                <div className="flex flex-col gap-0.5">
-                                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">License Protocol</span>
-                                  <span className="text-xs sm:text-sm font-mono font-bold text-amber-700">
-                                    WB27/0428/7983/2026
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* Strict Confidentiality Firewall Notice */}
-                              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/40 flex items-start gap-3.5 text-xs text-amber-950">
-                                <Lock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-                                <div className="flex flex-col gap-1">
-                                  <strong className="text-amber-950 font-bold text-sm">
-                                    Strict Corporate Firewall & Internal System Confidentiality Notice
-                                  </strong>
-                                  <p className="leading-relaxed font-medium">
-                                    This NOC pertains <strong>exclusively to the physical bar and club venue, operations, and customer service</strong>. Under statutory corporate protocols, <strong>the user/operator has NO access, insight, or rights regarding Indus Limited's company internal systems</strong>, enterprise databases, backend accounting architectures, corporate governance networks, or internal proprietary mechanisms. All company internal infrastructure remains strictly confidential and off-limits.
-                                  </p>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* 2. PAYMENT LEDGER & AUDIT DETAILS CARD */}
-                          <div className="bg-white rounded-3xl border border-slate-200/90 p-6 md:p-8 shadow-sm flex flex-col gap-6">
-                            <div className="flex items-center gap-4 pb-4 border-b border-slate-100">
-                              <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 border border-indigo-100">
-                                <CreditCard className="w-7 h-7" />
-                              </div>
-                              <div className="flex flex-col gap-1">
-                                <div className="flex items-center gap-2">
-                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-widest bg-indigo-100 text-indigo-800 border border-indigo-200">
-                                    VERIFIED PAYMENT AUDIT
-                                  </span>
-                                  <span className="text-xs font-mono font-bold text-slate-500">
-                                    FINANCIAL LEDGER
-                                  </span>
-                                </div>
-                                <h4 className="text-xl sm:text-2xl font-display font-bold text-slate-900">
-                                  Payment Records & Individual Accounting Breakdown
+                              <div>
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 block">
+                                  Active Contract Governance • Ref: IL-UPG-7983-2026-WB
+                                </span>
+                                <h4 className="text-base sm:text-lg font-bold text-slate-900">
+                                  Rules & Regulations of Your Active Agreement (Tier 2 — New RSPD Protocol)
                                 </h4>
                               </div>
                             </div>
+                            <span className="px-3 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold font-mono shrink-0 self-start sm:self-auto">
+                              5–10 Years Validity
+                            </span>
+                          </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                              {/* Payment 1: First Agreement Payment */}
-                              <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col gap-2.5">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                                    First Agreement Acceptance
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-[#007a3e] border border-emerald-200">
-                                    Accepted
-                                  </span>
-                                </div>
-                                <div className="text-2xl font-black font-mono text-slate-900">
-                                  ₹1,40,000.00
-                                </div>
-                                <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
-                                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                                  <span>Accepted Date: <strong className="text-slate-900">23-10-2025</strong></span>
-                                </div>
-                                <p className="text-xs text-slate-600 leading-relaxed pt-2 border-t border-slate-200/60">
-                                  The first agreement consideration of ₹1,40,000 was officially accepted and acknowledged into the commercial agreement ledger on 23-10-2025.
-                                </p>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {/* Rule 1 */}
+                            <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 flex flex-col gap-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded">
+                                  Rule 01 • Protocol & Tenure
+                                </span>
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                               </div>
-
-                              {/* Payment 2: Others Payments */}
-                              <div className="p-5 rounded-2xl bg-indigo-50/60 border border-indigo-200/80 flex flex-col gap-2.5">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[10px] font-black uppercase tracking-wider text-indigo-800">
-                                    Payment Channel
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
-                                    Verified Channel
-                                  </span>
-                                </div>
-                                <div className="text-base font-black text-indigo-950 flex items-center gap-1.5 flex-wrap">
-                                  <Landmark className="w-4 h-4 text-indigo-600 shrink-0" />
-                                  <span>Others Payments</span>
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300/80 flex items-center gap-1 shadow-2xs">
-                                    <span>Note:</span> <strong>Interest Payment</strong>
-                                  </span>
-                                </div>
-                                <div className="text-xs text-indigo-900 font-medium">
-                                  Designated Remittance & Banking Allocation
-                                </div>
-                                <p className="text-xs text-slate-600 leading-relaxed pt-2 border-t border-indigo-200/60">
-                                  Certain payments originated through other payment channels (Note: <strong>Interest Payment</strong>), officially logged and recognized in partner capital accounting.
-                                </p>
-                              </div>
-
-                              {/* Payment 3: Remaining / Pending Realization */}
-                              <div className="p-5 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 flex flex-col gap-2.5">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800">
-                                    Remaining Realization
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-[#007a3e] border border-emerald-200">
-                                    Credited
-                                  </span>
-                                </div>
-                                <div className="text-2xl font-black font-mono text-emerald-950">
-                                  Full Clearance
-                                </div>
-                                <div className="flex items-center gap-1.5 text-xs text-emerald-900 font-medium">
-                                  <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-                                  <span>Realized Date: <strong className="text-emerald-950">26-10-2025</strong></span>
-                                </div>
-                                <p className="text-xs text-slate-600 leading-relaxed pt-2 border-t border-emerald-200/60">
-                                  The pending remaining payments and balance clearances arrived and were successfully confirmed on <strong>26-10-2025</strong>, completing the active capital status.
-                                </p>
-                              </div>
+                              <h5 className="text-sm font-bold text-slate-900">Active Tier 2 RSPD Protocol & Validity</h5>
+                              <p className="text-xs text-slate-600 leading-relaxed">
+                                Your commercial agreement is active under the <strong>New RSPD Protocol (Tier 2)</strong> with a binding validity of <strong>5 to 10 years</strong>. All settlement dues totaling <strong>₹1,17,000</strong> (₹17,000 Advance + ₹1,00,000 NEFT) are 100% cleared, leaving <strong>₹0.00</strong> outstanding balance.
+                              </p>
                             </div>
 
-                            {/* Individual Payments Accounting Directive */}
-                            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-start gap-3.5 text-xs text-slate-700">
-                              <Receipt className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
-                              <div className="flex flex-col gap-1">
-                                <strong className="text-slate-900 font-bold">Individual Transaction Accounting Protocol:</strong>
-                                <p className="leading-relaxed">
-                                  The payments you made earlier are accounted for, tracked, and settled <strong>individually</strong>. Each transaction remains distinct with its own receipt reference, ensuring complete transparent reconciliation without pooling or arbitrary deductions.
-                                </p>
+                            {/* Rule 2 */}
+                            <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 flex flex-col gap-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-800 bg-indigo-100 px-2 py-0.5 rounded">
+                                  Rule 02 • Company-Funded Operations
+                                </span>
+                                <Building2 className="w-4 h-4 text-indigo-600" />
                               </div>
+                              <h5 className="text-sm font-bold text-slate-900">Payroll, Expenses & CA Advisory</h5>
+                              <p className="text-xs text-slate-600 leading-relaxed">
+                                Under Tier 2, Indus Limited's corporate treasury directly funds and manages staff payroll and designated operational expenses (<strong>₹0.00 operator liability</strong>). Flexible, on-demand corporate Chartered Accountant (CA) advisory and filing templates (MNOP, PPOP, GST, ITR, PT, Revenue 3R) are included.
+                              </p>
                             </div>
 
-                            {/* COURT AGREEMENT PROGRESS & LEGAL DOCUMENTATION (MOVED TO BOTTOM OF AGREEMENT & ROLES) */}
-                            <div className="bg-white/95 backdrop-blur-md p-6 sm:p-7 rounded-3xl border-2 border-slate-300 shadow-lg flex flex-col gap-5 animate-in fade-in slide-in-from-bottom-2">
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
-                                <div className="flex items-start gap-3">
-                                  <div className="p-3 rounded-2xl bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
-                                    <Scale className="w-5 h-5 text-amber-700 stroke-[2.5]" />
-                                  </div>
-                                  <div>
-                                    <div className="flex items-center gap-2 flex-wrap mb-1">
-                                      <span className="text-sm font-bold text-slate-900 tracking-tight">Court Agreement Progress</span>
-                                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
-                                        Pushed / Pending Tier 2 Reactivation
-                                      </span>
-                                    </div>
-                                    <span className="text-[11px] font-medium text-slate-500 uppercase tracking-widest block">
-                                      Legal Documentation & Registry Status
+                            {/* Rule 3 */}
+                            <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 flex flex-col gap-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-800 bg-purple-100 px-2 py-0.5 rounded">
+                                  Rule 03 • Payment Authorization (Clause 4.19)
+                                </span>
+                                <ShieldCheck className="w-4 h-4 text-purple-600" />
+                              </div>
+                              <h5 className="text-sm font-bold text-slate-900">Zero Unauthorized Payments Policy</h5>
+                              <p className="text-xs text-slate-600 leading-relaxed">
+                                <strong>No unauthorized payments</strong> may be made or demanded under Tier 2. Every financial disbursement and statutory remittance must be routed exclusively through official, scheduled corporate channels with shared legal indemnity.
+                              </p>
+                            </div>
+
+                            {/* Rule 4 */}
+                            <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 flex flex-col gap-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-800 bg-blue-100 px-2 py-0.5 rounded">
+                                  Rule 04 • Agreement Execution Sequence
+                                </span>
+                                <FileText className="w-4 h-4 text-blue-600" />
+                              </div>
+                              <h5 className="text-sm font-bold text-slate-900">Company Agreement & Court Agreement</h5>
+                              <p className="text-xs text-slate-600 leading-relaxed">
+                                First, the <strong>Company Agreement</strong> is formalized under the New RSPD Protocol. Immediately following completion, the <strong>Government Court Agreement</strong> (notarization, stamp duty, and Barasat Court magistrate registration) begins. The operator is not required to visit the court physically.
+                              </p>
+                            </div>
+
+                            {/* Rule 5 */}
+                            <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 flex flex-col gap-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 bg-amber-100 px-2 py-0.5 rounded">
+                                  Rule 05 • Licensing & Compliance
+                                </span>
+                                <FileBadge className="w-4 h-4 text-amber-600" />
+                              </div>
+                              <h5 className="text-sm font-bold text-slate-900">Statutory Licenses & Municipal Norms</h5>
+                              <p className="text-xs text-slate-600 leading-relaxed">
+                                All linked commercial authorizations (Liquor License, RSS, Food License, Tax Receipt, PCC, GST) must remain active and compliant with West Bengal State Authority and municipal regulations. Revoking any mandatory license suspends corresponding operational rights.
+                              </p>
+                            </div>
+
+                            {/* Rule 6 */}
+                            <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 flex flex-col gap-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-800 bg-rose-100 px-2 py-0.5 rounded">
+                                  Rule 06 • Revocation & Tier Transitions
+                                </span>
+                                <AlertTriangle className="w-4 h-4 text-rose-600" />
+                              </div>
+                              <h5 className="text-sm font-bold text-slate-900">Contract Revocation & Standby Handover</h5>
+                              <p className="text-xs text-slate-600 leading-relaxed">
+                                Any request to upgrade to Tier 1 or downgrade to Tier 3 undergoes a <strong>3 to 7 days administrative review</strong>. In the event of contract cancellation, revocation, or breach, all premises and commercial rights are handed over immediately to one of the <strong>10 pre-approved standby companies</strong> below.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* SECTION 2: 10 PRE-APPROVED COMPANIES LIST */}
+                        <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-xs flex flex-col gap-5">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-xl bg-slate-900 text-emerald-400 flex items-center justify-center shrink-0">
+                                <Building2 className="w-5 h-5" />
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">
+                                  Escrow & Solvency Cleared • Standby Handover Registry
+                                </span>
+                                <h4 className="text-base sm:text-lg font-bold text-slate-900">
+                                  10 Pre-Approved Companies
+                                </h4>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setShowStandbyCompaniesModal(true)}
+                              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer flex items-center gap-1.5 self-start sm:self-auto active:scale-95"
+                            >
+                              <span>Inspect Full Dossiers</span>
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                            {STANDBY_COMPANIES.map((company, idx) => (
+                              <div
+                                key={company.id}
+                                className="p-4 rounded-2xl border border-slate-200/90 bg-slate-50/50 hover:bg-white hover:border-emerald-300 hover:shadow-xs transition-all flex flex-col gap-2"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="flex items-center gap-2.5">
+                                    <span className="w-7 h-7 rounded-lg bg-slate-900 text-white font-mono font-bold text-xs flex items-center justify-center shrink-0">
+                                      {idx + 1}
                                     </span>
+                                    <div>
+                                      <h5 className="text-sm font-bold text-slate-900 leading-tight">{company.name}</h5>
+                                      <span className="text-[11px] text-slate-500 font-medium block">{company.legalEntity}</span>
+                                    </div>
                                   </div>
-                                </div>
-                              </div>
-
-                              <div className="flex flex-col gap-3.5">
-                                <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs text-amber-950 leading-relaxed flex flex-col gap-2 shadow-xs">
-                                  <div className="flex items-center gap-2 font-bold text-amber-900 text-xs sm:text-sm">
-                                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                                    <span>Reactivation & Tier 2 Upgrade Notice:</span>
-                                  </div>
-                                  <p>
-                                    The user previously canceled / revoked the commercial agreement once and is now reactivating and upgrading to <strong>Tier 2 (Institutional Direct Channel)</strong>.
-                                  </p>
-                                  <p>
-                                    Due to this contractual cancellation and ongoing reactivation/upgrade, the previous <strong>Court Agreement execution timeline has been officially pushed / held</strong>. The previous processing bar has been removed.
-                                  </p>
-                                  <p className="text-amber-800 font-medium pt-1 border-t border-amber-200/60">
-                                    <em>Note: When the agreement process starts anew following Tier 2 settlement clearance, a newly calibrated legal court process bar will become active and visible here.</em>
-                                  </p>
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                                    {company.sectorBadge}
+                                  </span>
                                 </div>
 
-                                <div className="p-3.5 bg-blue-50/70 rounded-2xl border border-blue-200/80 flex items-start gap-3">
-                                  <div className="w-2 h-2 rounded-full bg-blue-500 mt-1.5 shrink-0"></div>
-                                  <div className="flex flex-col gap-0.5">
-                                    <strong className="text-xs font-bold text-blue-950">Status Update: Barasat Court Legal Registry</strong>
-                                    <p className="text-[11px] font-medium text-blue-900 leading-relaxed">
-                                      The owner whose signature is pending will coordinate documentation at the Barasat Court once the new schedule date is announced. The user is not required to visit the court physically.
-                                    </p>
-                                  </div>
+                                <p className="text-xs text-slate-600 leading-relaxed">
+                                  {company.proposedConcept}
+                                </p>
+
+                                <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 text-[11px]">
+                                  <span className="font-mono text-slate-500 font-semibold">{company.appId}</span>
+                                  <span className="font-bold text-emerald-700">{company.status}</span>
                                 </div>
                               </div>
-                            </div>
+                            ))}
                           </div>
                         </div>
                       </div>
@@ -1776,549 +1909,138 @@ export default function App() {
                     {activeSidebarTab === 'license' && (
                       <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
                         {/* Page Header */}
-                        <div className="flex flex-col gap-1 border-b border-slate-200/60 pb-5">
-                          <div className="flex items-center gap-3 flex-wrap">
-                            <h3 className="text-xl font-display font-bold text-slate-900">Commercial License Assessment & Title Transfer</h3>
-                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-800 border border-rose-200 shadow-xs flex items-center gap-1.5">
-                              <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
-                              Transfer Status: Ineligible
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-500">
-                            Comprehensive statutory review on commercial excise liquor & trade license transfer under Kolkata Municipal Corporation jurisdiction.
-                          </p>
-                        </div>
-
-                        {/* Interactive Review Resubmission Feedback Banner */}
-                        {licenseReviewSubmitted && (
-                          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start justify-between gap-3 shadow-xs animate-in fade-in slide-in-from-top-2">
-                            <div className="flex items-start gap-3">
-                              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                              <div className="flex flex-col gap-0.5">
-                                <span className="font-bold text-emerald-950 text-xs">Review Request Resubmitted to Legal Directorate</span>
-                                <p className="text-xs text-emerald-800 leading-relaxed font-medium">
-                                  Your request to re-evaluate the license title transfer under applicant <strong>Milan Biswas</strong> has been lodged under statutory docket <strong>#REV-LIC-2026-WB79</strong>. Due to mandatory Municipal Corporation capital reserves, the statutory deficit remains non-transferable.
-                                </p>
-                              </div>
-                            </div>
-                            <button 
-                              type="button" 
-                              onClick={() => setLicenseReviewSubmitted(false)}
-                              className="text-emerald-700 hover:text-emerald-900 p-1 rounded-md cursor-pointer"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
-                          </div>
-                        )}
-
-                        {/* Primary Notice Box (Declined Transfer Declaration) */}
-                        <div className="bg-gradient-to-br from-rose-50/80 via-white to-amber-50/30 rounded-3xl border border-rose-200/90 p-6 sm:p-8 shadow-[0_8px_30px_rgb(244,63,94,0.06)] flex flex-col gap-6 relative overflow-hidden">
-                          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-rose-100 pb-5">
-                            <div className="flex items-center gap-3.5">
-                              <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0 shadow-inner border border-rose-200">
-                                <FileBadge className="w-6 h-6 stroke-[2.2]" />
-                              </div>
-                              <div>
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-[10px] font-black uppercase tracking-wider bg-rose-950 text-rose-200 px-2 py-0.5 rounded">
-                                    Official Statutory Determination
-                                  </span>
-                                  <span className="text-xs text-rose-800 font-bold">
-                                    Applicant: Milan Biswas (Indus@Milan@2026)
-                                  </span>
-                                </div>
-                                <h3 className="text-lg sm:text-xl font-display font-extrabold text-slate-900 mt-1">
-                                  Unable to Transfer License to Your Name
-                                </h3>
-                              </div>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => setLicenseReviewSubmitted(true)}
-                              className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-2 cursor-pointer active:scale-95 shrink-0 self-start sm:self-auto"
-                            >
-                              <RefreshCw className="w-3.5 h-3.5" />
-                              <span>Resend Review</span>
-                            </button>
-                          </div>
-
-                          <div className="text-sm text-slate-700 leading-relaxed space-y-3 font-medium">
-                            <div className="bg-white/95 p-4 sm:p-5 rounded-2xl border border-rose-200 text-slate-800 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                              <div className="flex items-start gap-3">
-                                <div className="p-2 rounded-xl bg-rose-100 text-rose-700 shrink-0 mt-0.5">
-                                  <AlertTriangle className="w-5 h-5" />
-                                </div>
-                                <div className="space-y-1.5">
-                                  <p className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
-                                    We are sorry that we cannot transfer the license, you can also review it, and for other help, please contact us on the contact form.
-                                  </p>
-                                  <p className="text-xs text-slate-600 leading-relaxed">
-                                    <strong className="text-rose-900 font-bold">Statutory Notice:</strong> User agreement has been canceled, you want to make your license in your name, but after reviewing it thoroughly, we are unable to transfer the license to your name.
-                                  </p>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setShowContactModal(true);
-                                  setContactFormSubmitted(false);
-                                }}
-                                className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-2 cursor-pointer active:scale-95 shrink-0 self-start sm:self-auto"
-                              >
-                                <Mail className="w-3.5 h-3.5 text-emerald-400" />
-                                <span>Contact Form</span>
-                              </button>
-                            </div>
-                            <p className="text-xs text-slate-600 leading-relaxed">
-                              This statutory determination is based on mandatory West Bengal state excise regulations and municipal corporation capital adequacy laws governing commercial bar, restaurant, and hospitality trade licenses situated in metropolitan Kolkata.
-                            </p>
-                          </div>
-
-                          {/* STATUTORY LICENSING SCOPE & PERSONAL TRANSFER ENTITLEMENTS */}
-                          <div className="bg-white rounded-2xl border-2 border-emerald-500/30 p-3.5 sm:p-6 shadow-xs flex flex-col gap-3.5 sm:gap-4">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
-                              <div className="flex items-start sm:items-center gap-3">
-                                <div className="p-2 sm:p-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0 mt-0.5 sm:mt-0">
-                                  <BadgeCheck className="w-4 h-4 sm:w-5 sm:h-5" />
-                                </div>
-                                <div>
-                                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                                    <span className="text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                      Statutory Licensing Directive
-                                    </span>
-                                    <span className="text-[11px] sm:text-xs text-slate-600 font-bold">
-                                      Applicant: Milan Biswas (Indus@Milan@2026)
-                                    </span>
-                                  </div>
-                                  <h4 className="text-sm sm:text-base font-bold text-slate-900 mt-1 leading-snug">
-                                    Personal License Entitlement & Financial Deduction Ledger
-                                  </h4>
-                                </div>
-                              </div>
-                              <div className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-mono font-bold text-rose-800 flex items-center justify-between sm:justify-start gap-2 shrink-0 self-stretch sm:self-auto">
-                                <span>3 Licenses Cost:</span>
-                                <strong className="text-rose-900 font-black">₹22,000.00 (Minus)</strong>
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-                              {/* Left Box: Licenses that WILL come in your name */}
-                              <div className="p-3 sm:p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 flex flex-col justify-between gap-3">
-                                <div className="space-y-2">
-                                  <div className="flex items-center gap-2 text-emerald-950 font-bold text-xs uppercase tracking-wider">
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                                    <span>Licenses That WILL Come In Your Name (Milan Biswas)</span>
-                                  </div>
-                                  <p className="text-xs text-slate-600 font-medium leading-relaxed">
-                                    All these licenses — <strong className="text-slate-900">RSS, GST, FSSAI</strong> — will come in your name as legally bound statutory trade registrations:
-                                  </p>
-                                  <div className="space-y-2 pt-1">
-                                    {/* RSS License Item */}
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 p-2 sm:p-2.5 rounded-lg bg-white border border-emerald-100 text-xs font-medium text-slate-800 shadow-2xs">
-                                      <div className="flex items-center gap-2 flex-wrap min-w-0">
-                                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                                        <strong className="text-slate-900 text-xs">RSS License</strong>
-                                        <span className="text-slate-500 text-[10.5px] sm:text-[11px]">(Registrar of Societies / Trade Registry)</span>
-                                      </div>
-                                      <span className="text-[10px] sm:text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60 shrink-0 self-start sm:self-auto whitespace-nowrap">
-                                        Will Come In Your Name
-                                      </span>
-                                    </div>
-
-                                    {/* GST Registration Item */}
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 p-2 sm:p-2.5 rounded-lg bg-white border border-emerald-100 text-xs font-medium text-slate-800 shadow-2xs">
-                                      <div className="flex items-center gap-2 flex-wrap min-w-0">
-                                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                                        <strong className="text-slate-900 text-xs">GST Registration</strong>
-                                        <span className="text-slate-500 text-[10.5px] sm:text-[11px]">(Goods and Services Tax Authority)</span>
-                                      </div>
-                                      <span className="text-[10px] sm:text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60 shrink-0 self-start sm:self-auto whitespace-nowrap">
-                                        Will Come In Your Name
-                                      </span>
-                                    </div>
-
-                                    {/* FSSAI License Item */}
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 p-2 sm:p-2.5 rounded-lg bg-white border border-emerald-100 text-xs font-medium text-slate-800 shadow-2xs">
-                                      <div className="flex items-center gap-2 flex-wrap min-w-0">
-                                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                                        <strong className="text-slate-900 text-xs">FSSAI License</strong>
-                                        <span className="text-slate-500 text-[10.5px] sm:text-[11px]">(Food Safety and Standards Authority)</span>
-                                      </div>
-                                      <span className="text-[10px] sm:text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60 shrink-0 self-start sm:self-auto whitespace-nowrap">
-                                        Will Come In Your Name
-                                      </span>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="p-2 sm:p-2.5 rounded-lg bg-emerald-100/70 border border-emerald-300 flex items-center justify-between text-xs font-mono font-bold text-emerald-950 flex-wrap gap-2">
-                                  <span>Total Package Cost for 3 Licenses:</span>
-                                  <span className="text-sm font-black font-mono">₹22,000.00</span>
-                                </div>
-                              </div>
-
-                              {/* Right Box: Licenses that will NOT come in your name */}
-                              <div className="p-3 sm:p-4 rounded-xl bg-rose-50/60 border border-rose-200 flex flex-col justify-between gap-3">
-                                <div className="space-y-2">
-                                  <div className="flex items-center gap-2 text-rose-950 font-bold text-xs uppercase tracking-wider">
-                                    <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                                    <span>Licenses That Will NOT Come In Your Name</span>
-                                  </div>
-                                  <p className="text-xs text-slate-600 font-medium leading-relaxed">
-                                    Commercial liquor and excise authorizations cannot be issued or transferred into your name:
-                                  </p>
-                                  <div className="space-y-2 pt-1">
-                                    {/* Liquor License Item */}
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 p-2 sm:p-2.5 rounded-lg bg-white border border-rose-100 text-xs font-medium text-slate-800 shadow-2xs">
-                                      <div className="flex items-center gap-2 flex-wrap min-w-0">
-                                        <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
-                                        <strong className="text-slate-900 text-xs">Liquor License</strong>
-                                        <span className="text-slate-500 text-[10.5px] sm:text-[11px]">(Bar & Commercial Liquor Authorization)</span>
-                                      </div>
-                                      <span className="text-[10px] sm:text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200/60 shrink-0 self-start sm:self-auto whitespace-nowrap">
-                                        Will NOT Come
-                                      </span>
-                                    </div>
-
-                                    {/* Counter License Item */}
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 p-2 sm:p-2.5 rounded-lg bg-white border border-rose-100 text-xs font-medium text-slate-800 shadow-2xs">
-                                      <div className="flex items-center gap-2 flex-wrap min-w-0">
-                                        <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
-                                        <strong className="text-slate-900 text-xs">Counter License</strong>
-                                        <span className="text-slate-500 text-[10.5px] sm:text-[11px]">(Excise Retail Counter Authorization)</span>
-                                      </div>
-                                      <span className="text-[10px] sm:text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200/60 shrink-0 self-start sm:self-auto whitespace-nowrap">
-                                        Will NOT Come
-                                      </span>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="p-2.5 rounded-lg bg-white border border-rose-200/80 text-[11px] text-rose-900 leading-relaxed font-medium">
-                                  <strong>Reason for Liquor & Counter License:</strong> Obtaining commercial liquor and counter rights in Kolkata Municipal Corporation requires an expenditure of <strong>₹16,50,000</strong>. Because user contributed capital is significantly lower, neither liquor license nor counter license will come.
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Calculation Minus Notice */}
-                            <div className="p-3 sm:p-3.5 rounded-xl bg-slate-50 border border-slate-200/90 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-3 text-xs">
-                              <div className="flex items-start gap-2.5">
-                                <Calculator className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                                <div className="space-y-0.5">
-                                  <span className="font-bold text-slate-900 block text-xs">
-                                    Financial Calculation (Minus ₹22,000 for 3 Licenses):
-                                  </span>
-                                  <p className="text-slate-600 leading-relaxed font-medium text-[11px] sm:text-xs">
-                                    The total cost of these three licenses (<strong>₹22,000</strong>) is deducted from the capital: Gross Contributed Capital (<strong>₹2,56,500.00</strong>) minus License Cost (<strong>₹22,000.00</strong>) = Net Operational Capital <strong className="text-slate-900 font-mono">₹2,34,500.00</strong>. RSS, GST, and FSSAI licenses will come in your name, but no liquor or counter license will come due to municipal capital shortfall.
-                                  </p>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* 4 KPI Financial Overview Cards */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
-                            {/* Card 1: User's Contributed Capital */}
-                            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
-                              <div className="flex items-center justify-between text-slate-400 mb-2">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Your Total Paid Amount</span>
-                                <Receipt className="w-4 h-4 text-slate-400" />
-                              </div>
-                              <div>
-                                <div className="text-2xl font-black text-slate-900 tracking-tight">₹2,56,500</div>
-                                <div className="text-[11px] font-semibold text-slate-600 mt-1 flex flex-col gap-0.5">
-                                  <span>• Base Capital: ₹2,06,500</span>
-                                  <span>• 1.5 Cr Special Fee: ₹50,000</span>
-                                  <span className="text-rose-600 font-bold">• Minus 3 Licenses: -₹22,000</span>
-                                </div>
-                              </div>
-                              <div className="mt-3 pt-2 border-t border-slate-100 text-[10px] text-slate-500 font-semibold">
-                                Net Principal: <strong className="text-slate-900 font-mono">₹2,34,500.00</strong>
-                              </div>
-                            </div>
-
-                            {/* Card 2: Net Operational Capital (Net of 22k) */}
-                            <div className="bg-white p-5 rounded-2xl border border-emerald-200 shadow-xs flex flex-col justify-between">
-                              <div className="flex items-center justify-between text-emerald-600 mb-2">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">Net Operational Capital</span>
-                                <Receipt className="w-4 h-4 text-emerald-600" />
-                              </div>
-                              <div>
-                                <div className="text-2xl font-black text-emerald-950 tracking-tight">₹2,34,500.00</div>
-                                <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md mt-1 w-max border border-emerald-200/60">
-                                  3 Licenses Approved
-                                </div>
-                              </div>
-                              <div className="mt-3 pt-2 border-t border-emerald-100 text-[10px] text-emerald-800/80 font-medium">
-                                RSS, GST, FSSAI in your name (-₹22,000)
-                              </div>
-                            </div>
-
-                            {/* Card 3: Company License Cost (Municipal Corp) */}
-                            <div className="bg-white p-5 rounded-2xl border border-rose-200 shadow-xs flex flex-col justify-between">
-                              <div className="flex items-center justify-between text-rose-600 mb-2">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-800">Company License Expense</span>
-                                <Building2 className="w-4 h-4 text-rose-600" />
-                              </div>
-                              <div>
-                                <div className="text-2xl font-black text-rose-950 tracking-tight">₹16,50,000</div>
-                                <div className="text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md mt-1 w-max border border-rose-200/60">
-                                  Municipal Corp / Kolkata
-                                </div>
-                              </div>
-                              <div className="mt-3 pt-2 border-t border-rose-100 text-[10px] text-rose-800/80 font-medium">
-                                Spent by company to create bar license
-                              </div>
-                            </div>
-
-                            {/* Card 4: Net Capital Deficit */}
-                            <div className="bg-rose-50/80 p-5 rounded-2xl border border-rose-300 shadow-xs flex flex-col justify-between">
-                              <div className="flex items-center justify-between text-rose-700 mb-2">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-900">Capital Shortfall / Deficit</span>
-                                <Scale className="w-4 h-4 text-rose-700" />
-                              </div>
-                              <div>
-                                <div className="text-2xl font-black text-rose-950 tracking-tight">-₹13,93,500</div>
-                                <div className="text-[11px] font-bold text-rose-800 bg-white/80 px-2 py-0.5 rounded-md mt-1 w-max border border-rose-200">
-                                  No Liquor or Counter License
-                                </div>
-                              </div>
-                              <div className="mt-3 pt-2 border-t border-rose-200 text-[10px] text-rose-900/80 font-medium">
-                                Deficit prohibiting bar/counter transfer
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Jurisdictional Context: Why does creating this license cost ₹16,50,000? */}
-                        <div className="bg-white rounded-2xl border border-slate-200/90 p-6 sm:p-7 shadow-xs flex flex-col gap-4">
-                          <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-                            <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600">
-                              <Building2 className="w-5 h-5" />
-                            </div>
-                            <div>
-                              <h4 className="text-base font-bold text-slate-900">
-                                Why Did the Company Spend ₹16,50,000 INR to Create the License?
-                              </h4>
-                              <p className="text-xs text-slate-500">
-                                Statutory territorial jurisdiction: Municipal Corporation / Kolkata metropolitan excise zone.
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="text-xs text-slate-600 leading-relaxed space-y-3 font-medium">
-                            <p>
-                              The commercial premises and commercial liquor/trade authorization fall directly within the jurisdiction of the <strong className="text-slate-900 font-bold">Municipal Corporation / Kolkata (KMC)</strong>. In West Bengal, commercial licensing costs are legally segmented by civic tier:
-                            </p>
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-                              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col gap-1">
-                                <span className="text-[10px] font-bold uppercase text-slate-400">Civic Tier Jurisdiction</span>
-                                <span className="text-xs font-bold text-slate-800">Kolkata Municipal Corporation</span>
-                                <p className="text-[11px] text-slate-500 mt-0.5">Highest statutory bracket under metropolitan commercial zoning.</p>
-                              </div>
-                              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col gap-1">
-                                <span className="text-[10px] font-bold uppercase text-slate-400">Excise & Regulatory Pool</span>
-                                <span className="text-xs font-bold text-slate-800">State Statutory Security</span>
-                                <p className="text-[11px] text-slate-500 mt-0.5">Mandatory ₹5,00,000 state treasury security deposit.</p>
-                              </div>
-                              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col gap-1">
-                                <span className="text-[10px] font-bold uppercase text-slate-400">Company Incurred Outlay</span>
-                                <span className="text-xs font-bold text-slate-800">₹16,50,000 Total Outlay</span>
-                                <p className="text-[11px] text-slate-500 mt-0.5">Paid upfront by Indus Limited to obtain corporate license rights.</p>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Statutory Cost Comparison Table */}
-                        <div className="bg-white rounded-2xl border border-slate-200/90 p-6 sm:p-7 shadow-xs flex flex-col gap-5">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                            <div>
-                              <h4 className="text-base font-bold text-slate-900">
-                                Licensing Cost Comparison for Any Common Citizen
-                              </h4>
-                              <p className="text-xs text-slate-500">
-                                Standard statutory comparison schedule demonstrating the exact cost required for any individual to obtain this license.
-                              </p>
-                            </div>
-                            <span className="px-3 py-1 bg-blue-50 text-blue-700 rounded-lg text-xs font-bold border border-blue-200/70 w-max">
-                              Official Statutory Tariff Schedule
-                            </span>
-                          </div>
-
-                          <div className="overflow-x-auto rounded-xl border border-slate-200/80">
-                            <table className="w-full text-left text-xs border-collapse">
-                              <thead>
-                                <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[11px]">
-                                  <th className="py-3.5 px-4 sm:px-6">Cost</th>
-                                  <th className="py-3.5 px-4 sm:px-6">Municipality / Notified Area</th>
-                                  <th className="py-3.5 px-4 sm:px-6 bg-emerald-50/70 text-emerald-900 border-l border-emerald-100">
-                                    <div className="flex items-center gap-2">
-                                      <span>Municipal Corporation</span>
-                                      <span className="text-[9px] bg-[#007a3e] text-white px-2 py-0.5 rounded-full font-extrabold uppercase">
-                                        Kolkata Active
-                                      </span>
-                                    </div>
-                                  </th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
-                                <tr className="hover:bg-slate-50/50 transition-colors">
-                                  <td className="py-3.5 px-4 sm:px-6 font-semibold text-slate-900">Application Fee</td>
-                                  <td className="py-3.5 px-4 sm:px-6 font-mono font-bold text-slate-700">₹50,000</td>
-                                  <td className="py-3.5 px-4 sm:px-6 font-mono font-extrabold text-emerald-950 bg-emerald-50/30 border-l border-emerald-100">
-                                    ₹1,50,000
-                                  </td>
-                                </tr>
-                                <tr className="hover:bg-slate-50/50 transition-colors">
-                                  <td className="py-3.5 px-4 sm:px-6 font-semibold text-slate-900">Annual License Fee</td>
-                                  <td className="py-3.5 px-4 sm:px-6 font-mono font-bold text-slate-700">₹6,00,000</td>
-                                  <td className="py-3.5 px-4 sm:px-6 font-mono font-extrabold text-emerald-950 bg-emerald-50/30 border-l border-emerald-100">
-                                    ₹10,00,000
-                                  </td>
-                                </tr>
-                                <tr className="hover:bg-slate-50/50 transition-colors">
-                                  <td className="py-3.5 px-4 sm:px-6 font-semibold text-slate-900">Security Deposit</td>
-                                  <td className="py-3.5 px-4 sm:px-6 font-mono font-bold text-slate-700">₹2,00,000</td>
-                                  <td className="py-3.5 px-4 sm:px-6 font-mono font-extrabold text-emerald-950 bg-emerald-50/30 border-l border-emerald-100">
-                                    ₹5,00,000
-                                  </td>
-                                </tr>
-                                <tr className="bg-slate-100/60 font-bold border-t-2 border-slate-300">
-                                  <td className="py-4 px-4 sm:px-6 text-slate-900 text-sm">Initial Total</td>
-                                  <td className="py-4 px-4 sm:px-6 font-mono text-base font-black text-slate-900">₹8,50,000</td>
-                                  <td className="py-4 px-4 sm:px-6 font-mono text-lg font-black text-emerald-900 bg-emerald-100/70 border-l border-emerald-200">
-                                    ₹16,50,000
-                                  </td>
-                                </tr>
-                              </tbody>
-                            </table>
-                          </div>
-
-                          {/* Government Authority Verification & Payment Interface Reference */}
-                          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/90 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-                            <div className="flex items-start gap-3">
-                              <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                              <div className="flex flex-col gap-0.5">
-                                <span className="font-bold text-slate-900">Official Government Authority Sourced Data</span>
-                                <p className="text-slate-600 leading-relaxed font-medium">
-                                  All this information has been taken directly from the government authority (<strong className="text-slate-800">Directorate of Excise, Government of West Bengal</strong>). From here, all official payment interfaces, statutory fee schedules, and regulatory deposit structures can be directly viewed and analyzed by the user.
-                                </p>
-                              </div>
-                            </div>
-                            <a
-                              href="https://excise.wb.gov.in/UserLogin/Fees_Required_Local_Sale.pdf"
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 shrink-0 self-start sm:self-auto cursor-pointer active:scale-95 group"
-                            >
-                              <Globe className="w-3.5 h-3.5" />
-                              <span>Visit Government Site</span>
-                              <ArrowUpRight className="w-3 h-3 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                            </a>
-                          </div>
-                        </div>
-
-                        {/* Calculation & Transfer Rejection Rationale */}
-                        <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-rose-950 text-white rounded-3xl p-6 sm:p-8 shadow-md border border-slate-700/80 flex flex-col gap-6 relative overflow-hidden">
-                          <div className="flex flex-col gap-1.5">
-                            <span className="text-[10px] font-black uppercase tracking-wider text-rose-300 bg-rose-950/80 px-2.5 py-1 rounded w-max border border-rose-500/40">
-                              Financial Deficit Reconciliation
-                            </span>
-                            <h4 className="text-lg sm:text-xl font-display font-bold text-white mt-1">
-                              Mathematical Reconciliation & Statutory Transfer Bar
-                            </h4>
-                            <p className="text-xs text-slate-300 leading-relaxed">
-                              Because the amount paid by the user is significantly less than the statutory Municipal Corporation licensing expense, the license cannot be transferred.
-                            </p>
-                          </div>
-
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            {/* Calculation Details */}
-                            <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-5 border border-white/10 flex flex-col gap-3">
-                              <span className="text-xs font-bold text-emerald-300 uppercase tracking-wider">
-                                Statutory Outlay vs. Applicant Contribution
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/60 pb-5">
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-3 flex-wrap">
+                              <h3 className="text-xl font-display font-bold text-slate-900">Registered Licenses & Permits</h3>
+                              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-xs flex items-center gap-1.5">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                {licensesList.filter(l => l.status === 'Active').length} of {licensesList.length} Active
                               </span>
-                              <div className="space-y-2 text-xs">
-                                <div className="flex justify-between items-center text-slate-300">
-                                  <span>1. Municipal Corporation Bar/Counter Cost:</span>
-                                  <span className="font-mono font-bold text-white">₹16,50,000.00</span>
-                                </div>
-                                <div className="flex justify-between items-center text-slate-300">
-                                  <span>2. Gross User Contributed Capital:</span>
-                                  <span className="font-mono font-bold text-emerald-400">₹2,56,500.00</span>
-                                </div>
-                                <div className="flex justify-between items-center text-slate-300">
-                                  <span>3. Less 3 Licenses in User's Name (RSS, GST, FSSAI):</span>
-                                  <span className="font-mono font-bold text-rose-400">- ₹22,000.00</span>
-                                </div>
-                                <div className="flex justify-between items-center text-slate-300">
-                                  <span>4. Net Operational Capital:</span>
-                                  <span className="font-mono font-bold text-emerald-300">₹2,34,500.00</span>
-                                </div>
-                                <div className="pt-2 border-t border-white/15 flex justify-between items-center text-xs font-bold text-white">
-                                  <span>Total User Capital Account:</span>
-                                  <span className="font-mono text-emerald-300 text-sm">₹2,34,500.00</span>
-                                </div>
-                                <div className="flex justify-between items-center text-[11px] text-amber-300 pt-1">
-                                  <span>(RSS, GST, FSSAI come in your name • No liquor/counter license):</span>
-                                  <span className="font-mono font-bold">-₹22,000 deducted</span>
-                                </div>
-                              </div>
                             </div>
-
-                            {/* Deficit Result Box */}
-                            <div className="bg-rose-950/50 backdrop-blur-sm rounded-2xl p-5 border border-rose-500/40 flex flex-col justify-between gap-3">
-                              <div className="flex flex-col gap-1">
-                                <span className="text-xs font-bold text-rose-300 uppercase tracking-wider">
-                                  Net Remaining Capital Deficit
-                                </span>
-                                <div className="text-3xl font-black text-rose-200 font-mono tracking-tight mt-1">
-                                  -₹13,93,500.00
-                                </div>
-                                <span className="text-[11px] text-rose-300 font-medium">
-                                  (Shortfall against ₹16,50,000 Kolkata Municipal Corporation bar & counter liquor license)
-                                </span>
-                              </div>
-                              <div className="p-3 bg-black/30 rounded-xl border border-rose-500/30 text-[11px] text-rose-200/90 leading-relaxed font-medium">
-                                RSS, GST, and FSSAI licenses (₹22,000) are legally approved in Milan Biswas's name, but <strong>no liquor or counter license will come</strong> due to municipal capital shortfall.
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="p-4 rounded-xl bg-white/5 border border-white/10 text-xs text-slate-300 leading-relaxed font-medium">
-                            <strong className="text-white">Conclusion:</strong> All these licenses — <strong>RSS, GST, FSSAI</strong> — will come in your name, but <strong>no liquor or counter license will come</strong>. The total cost of these three licenses (<strong>₹22,000</strong>) is deducted from the capital, giving a net capital balance of <strong className="text-emerald-300 font-mono font-bold">₹2,34,500.00</strong> (Gross: ₹2,56,500.00 minus ₹22,000.00). This calculation is updated everywhere.
+                            <p className="text-xs text-slate-500">
+                              Overview of linked commercial licenses, last 4 digits of registration numbers, current status, and revocation controls.
+                            </p>
                           </div>
                         </div>
 
-                        {/* Statutory Assistance & Contact Form Card */}
-                        <div className="bg-white rounded-2xl border border-slate-200/90 p-6 sm:p-7 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
-                          <div className="flex items-start gap-4">
-                            <div className="p-3 rounded-2xl bg-emerald-50 text-emerald-700 shrink-0 border border-emerald-200/60">
-                              <HelpCircle className="w-6 h-6" />
-                            </div>
-                            <div className="space-y-1">
-                              <h4 className="text-sm sm:text-base font-bold text-slate-900">
-                                Official Administrative & Support Desk
-                              </h4>
-                              <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                                We are sorry that we cannot transfer the license, you can also review it, and for other help, please contact us on the contact form.
-                              </p>
-                            </div>
+                        {/* Licenses List */}
+                        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+                          <div className="divide-y divide-slate-100">
+                            {licensesList.map((lic) => {
+                              const isRevoked = lic.status === 'Revoked';
+                              return (
+                                <div
+                                  key={lic.id}
+                                  className={`p-5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
+                                    isRevoked ? 'bg-slate-50/70' : 'hover:bg-slate-50/50'
+                                  }`}
+                                >
+                                  <div className="flex items-start sm:items-center gap-4">
+                                    <div
+                                      className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border ${
+                                        isRevoked
+                                          ? 'bg-rose-50 text-rose-600 border-rose-200'
+                                          : 'bg-emerald-50 text-[#007a3e] border-emerald-200'
+                                      }`}
+                                    >
+                                      <FileBadge className="w-5 h-5" />
+                                    </div>
+                                    <div className="flex flex-col gap-0.5">
+                                      <div className="flex items-center gap-2.5 flex-wrap">
+                                        <span className="text-sm sm:text-base font-bold text-slate-900">
+                                          {lic.name}
+                                        </span>
+                                        <span
+                                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                            isRevoked
+                                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                          }`}
+                                        >
+                                          {lic.status}
+                                        </span>
+                                      </div>
+                                      <span className="text-xs text-slate-500">{lic.category}</span>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center justify-between sm:justify-end gap-4 sm:gap-6 pl-15 sm:pl-0">
+                                    <div className="flex flex-col sm:items-end">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                        License No.
+                                      </span>
+                                      <span className="text-sm font-mono font-bold text-slate-800 tracking-wide">
+                                        •••• •••• {lic.last4}
+                                      </span>
+                                    </div>
+
+                                    {isRevoked ? (
+                                      <span className="px-4 py-2 rounded-xl bg-slate-100 text-slate-400 font-bold text-xs border border-slate-200 cursor-not-allowed">
+                                        Revoked
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setRevokeLicenseTarget(lic.id)}
+                                        className="px-4 py-2 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 shrink-0"
+                                      >
+                                        <XCircle className="w-3.5 h-3.5" />
+                                        <span>Revoke License</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowContactModal(true);
-                              setContactFormSubmitted(false);
-                            }}
-                            className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-sm transition-all flex items-center gap-2 cursor-pointer active:scale-95 shrink-0 self-start sm:self-auto"
-                          >
-                            <Mail className="w-4 h-4" />
-                            <span>Contact Form</span>
-                          </button>
                         </div>
+
+                        {/* Revoke License Confirmation Modal */}
+                        {revokeLicenseTarget && (() => {
+                          const targetLic = licensesList.find(l => l.id === revokeLicenseTarget);
+                          if (!targetLic) return null;
+                          return (
+                            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
+                              <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 flex flex-col gap-4">
+                                <div className="flex items-start gap-3.5">
+                                  <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center shrink-0">
+                                    <AlertTriangle className="w-5 h-5" />
+                                  </div>
+                                  <div>
+                                    <h4 className="text-base font-bold text-slate-900">
+                                      Revoke {targetLic.name}?
+                                    </h4>
+                                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                                      Are you sure you want to revoke <strong className="text-slate-800">{targetLic.name}</strong> (ending in <strong className="font-mono text-slate-800">{targetLic.last4}</strong>)? Its status will be marked as Revoked.
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+                                  <button
+                                    type="button"
+                                    onClick={() => setRevokeLicenseTarget(null)}
+                                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setLicensesList(prev =>
+                                        prev.map(l => l.id === revokeLicenseTarget ? { ...l, status: 'Revoked' } : l)
+                                      );
+                                      setRevokeLicenseTarget(null);
+                                    }}
+                                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-sm transition-colors cursor-pointer"
+                                  >
+                                    Confirm Revoke
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
 
@@ -2337,1574 +2059,711 @@ export default function App() {
                           </div>
                         )}
 
-                        {/* Top Header with Sub-Tab Switcher */}
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/60 pb-5">
-                          <div className="flex flex-col gap-1">
-                            <div className="flex items-center gap-3">
-                              <h3 className="text-xl font-display font-bold text-slate-900">Payment & Operations Accounts</h3>
-                              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200/80 shadow-xs flex items-center gap-1.5">
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                                Tier 3 Contract
-                              </span>
-                            </div>
-                            <p className="text-xs text-slate-500">
-                              Review payment clearance, verification progress, and Milan Biswas's monthly operational expenditure schedule.
-                            </p>
+                        {/* Top Header */}
+                        <div className="flex flex-col gap-1 border-b border-slate-200/60 pb-5">
+                          <div className="flex items-center gap-3">
+                            <h3 className="text-xl font-display font-bold text-slate-900">Payment & Operations Accounts</h3>
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 shadow-xs flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                              Tier 2 Contract (Active)
+                            </span>
                           </div>
-
-                          {/* Sub-Tab Navigation Switcher */}
-                          <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200/80 self-start sm:self-auto shadow-inner">
-                            <button
-                              type="button"
-                              onClick={() => navigateTo('payments', 'info')}
-                              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                                paymentSubTab === 'info'
-                                  ? 'bg-white text-emerald-800 shadow-sm border border-slate-200/60'
-                                  : 'text-slate-600 hover:text-slate-900'
-                              }`}
-                            >
-                              <CreditCard className="w-3.5 h-3.5" />
-                              <span>Info</span>
-                              {!isContractCancelled && !paymentSuccessId && (
-                                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => navigateTo('payments', 'details')}
-                              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                                paymentSubTab === 'details'
-                                  ? 'bg-white text-emerald-800 shadow-sm border border-slate-200/60'
-                                  : 'text-slate-600 hover:text-slate-900'
-                              }`}
-                            >
-                              <Calculator className="w-3.5 h-3.5" />
-                              <span>Details</span>
-                              <span className="px-1.5 py-0.5 bg-emerald-100 text-[#007a3e] text-[10px] rounded-full font-extrabold uppercase">
-                                Monthly
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => navigateTo('payments', 'upgrade')}
-                              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                                paymentSubTab === 'upgrade'
-                                  ? 'bg-white text-indigo-800 shadow-sm border border-slate-200/60'
-                                  : 'text-slate-600 hover:text-slate-900'
-                              }`}
-                            >
-                              <ArrowUpRight className="w-3.5 h-3.5 text-indigo-600" />
-                              <span>Upgrade Tier</span>
-                              {tierUpgradeSubmitted && (
-                                <span className={`px-1.5 py-0.5 text-[10px] rounded-full font-extrabold uppercase ${
-                                  tierInstallmentStage === 'fully_paid'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : tierInstallmentStage === 'advance_paid'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : tierUpgradeReviewStatus === 'approved'
-                                    ? 'bg-purple-100 text-purple-800'
-                                    : 'bg-indigo-100 text-indigo-800'
-                                }`}>
-                                  {tierInstallmentStage === 'fully_paid'
-                                    ? 'Tier 2 Active (Paid)'
-                                    : tierInstallmentStage === 'advance_paid'
-                                    ? 'Tier 2 Active (Bal Due)'
-                                    : tierUpgradeReviewStatus === 'approved'
-                                    ? 'Advance Due'
-                                    : 'Submitted'}
-                                </span>
-                              )}
-                            </button>
-                          </div>
+                          <p className="text-xs text-slate-500">
+                            Review payment clearance, verification progress, and company-funded operational expenditure schedule under the Tier 2 RSPD Protocol.
+                          </p>
                         </div>
 
                         {/* SUB-TAB 1: INFO */}
                         {paymentSubTab === 'info' && (
                           <div className="flex flex-col gap-6 animate-in fade-in duration-300">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Payment Status & Overview</span>
-                              {tierInstallmentStage === 'advance_paid' ? (
-                                <div className="px-3 py-1 bg-amber-50 text-amber-900 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-sm border border-amber-300">
-                                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                                  Part 2 Payment Due • ₹1,00,000 Due on or before 11:00 AM, 2 Nov 2026
-                                </div>
-                              ) : tierInstallmentStage === 'fully_paid' ? (
-                                <div className="px-3 py-1 bg-emerald-50 text-emerald-800 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-sm border border-emerald-200">
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                  All Payments Completed
-                                </div>
-                              ) : (
-                                <div className="px-3 py-1 bg-rose-50 text-rose-700 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-sm border border-rose-200">
-                                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                                  Payment Due • Action Required
-                                </div>
-                              )}
-                            </div>
-
-                            {/* User is upgrading to Tier 2 (Shown only if settlement card is not approved) */}
-                            {tierUpgradeReviewStatus !== 'approved' && (
-                              <div className="flex flex-col gap-5 mb-2">
-                              {tierInstallmentStage === 'fully_paid' ? (
-                                <div className="flex items-center gap-3 bg-emerald-50/80 text-emerald-800 p-4 rounded-2xl border border-emerald-100/60 font-semibold shadow-sm animate-in fade-in slide-in-from-top-2">
-                                  <Check className="w-5 h-5 text-emerald-600 shrink-0 stroke-[3]" />
-                                  All Tier 2 Upgrade Payments Completed & Settled.
-                                </div>
-                              ) : tierInstallmentStage === 'advance_paid' ? (
-                                <div className="bg-gradient-to-br from-amber-50 via-white to-orange-50/70 p-5 sm:p-7 rounded-3xl border-2 border-amber-300 shadow-md flex flex-col gap-5 animate-in fade-in slide-in-from-top-2">
-                                  {/* Header with Due Badges */}
-                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-amber-200/80 pb-5">
-                                    <div className="flex items-start gap-3.5">
-                                      <div className="p-3 rounded-2xl bg-amber-500 text-white shadow-md shadow-amber-500/30 mt-0.5 shrink-0">
-                                        <Clock className="w-6 h-6 stroke-[2.5]" />
-                                      </div>
-                                      <div>
-                                        <div className="flex items-center gap-2 flex-wrap mb-1">
-                                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-300 flex items-center gap-1 shadow-2xs">
-                                            <AlertTriangle className="w-3 h-3 text-rose-600 stroke-[3]" />
-                                            Part 2 Payment Due
-                                          </span>
-                                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs">
-                                            Deadline: 2 Nov 2026, on or before 11:00 AM
-                                          </span>
-                                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono shadow-2xs">
-                                            Advance ₹17,000 Cleared Earlier
-                                          </span>
-                                        </div>
-                                        <h4 className="text-base sm:text-xl font-bold text-slate-900 tracking-tight">
-                                          Remaining Balance Payment Due • ₹1,00,000 (1 Lakh)
-                                        </h4>
-                                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                                          Earlier, the ₹17,000 advance payment was made and completed. The user now has to pay the remaining balance of <strong className="text-rose-700 font-bold">₹1,00,000</strong>, which should be made <strong className="text-slate-900 font-bold">on or before 11:00 AM, 2 November 2026</strong>.
-                                        </p>
-                                      </div>
-                                    </div>
-
-                                    <div className="flex sm:flex-col items-baseline sm:items-end justify-between sm:justify-start gap-1 bg-white/90 sm:bg-transparent p-3 sm:p-0 rounded-2xl border sm:border-0 border-amber-200/80">
-                                      <span className="text-[10px] uppercase font-extrabold text-slate-400 block tracking-wider">
-                                        Remaining Amount Due
-                                      </span>
-                                      <span className="text-2xl sm:text-3xl font-black text-rose-600 font-mono">
-                                        ₹1,00,000
-                                      </span>
-                                      <span className="text-[10px] text-amber-900 font-bold flex items-center gap-1">
-                                        <Clock className="w-3 h-3 text-amber-700" />
-                                        Due: 02-11-2026 (11:00 AM)
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  {/* Urgent Notice Banner */}
-                                  <div className="p-3.5 bg-gradient-to-r from-rose-50 via-amber-50/80 to-rose-50 rounded-2xl border-2 border-rose-300 flex items-start gap-3 text-xs text-rose-950 shadow-xs">
-                                    <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                                    <div className="flex flex-col gap-1 w-full">
-                                      <div className="flex items-center justify-between flex-wrap gap-2">
-                                        <div className="flex items-center gap-2">
-                                          <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-rose-600 text-white shadow-2xs">
-                                            PAYMENT NOTICE
-                                          </span>
-                                          <strong className="text-rose-950 font-bold text-xs sm:text-sm">
-                                            Part 2 Balance Payment Due (₹1,00,000)
-                                          </strong>
-                                        </div>
-                                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                                          Payment Date: 2 November 2026 (on or before 11:00 AM)
-                                        </span>
-                                      </div>
-                                      <p className="text-rose-800 font-medium text-[11.5px] leading-relaxed">
-                                        Earlier, 17,000 payment has been made and completed. Now the user has to show that the <strong>₹1,00,000</strong> payment is due, which payment date is <strong>2 November 2026 on or before 11:00 AM</strong>.
-                                      </p>
-                                    </div>
-                                  </div>
-
-                                  {/* Single Remaining Balance Payment Box */}
-                                  <div className="pt-1">
-                                    <div className="p-4 sm:p-5 rounded-2xl border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white border-rose-400 shadow-xs ring-2 ring-rose-500/15">
-                                      <div>
-                                        <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                                          <span className="w-2 h-2 rounded-full bg-rose-600 animate-ping"></span>
-                                          <span className="text-[10px] font-black uppercase tracking-wider text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
-                                            Part 2 • Remaining Balance (Due Now)
-                                          </span>
-                                          <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300">
-                                            ₹17,000 Advance Cleared Earlier
-                                          </span>
-                                        </div>
-                                        <div className="text-base sm:text-lg font-bold text-slate-900">
-                                          Remaining Balance Payment: <span className="text-rose-600 font-mono font-black">₹1,00,000</span>
-                                        </div>
-                                        <div className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                                          Payment Date: <strong className="text-rose-700">2 November 2026</strong> (must be made <strong className="text-rose-950">on or before 11:00 AM</strong>).
-                                        </div>
-                                        <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                                          Earlier, ₹17,000 payment was completed. The remaining 1 Lakh balance is due to complete the agreement settlement under the new RSPD protocol.
-                                        </p>
-                                      </div>
-
-                                      <div className="shrink-0 w-full sm:w-auto">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setTierInstallmentChoice('remaining');
-                                            setShowTierPaymentModal(true);
-                                          }}
-                                          className="w-full sm:w-auto py-2.5 px-5 rounded-xl bg-gradient-to-r from-rose-600 via-amber-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 text-white font-bold text-xs shadow-md active:scale-98 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                                        >
-                                          <CreditCard className="w-3.5 h-3.5" />
-                                          <span>Pay Remaining ₹1,00,000 Now</span>
-                                          <ArrowRight className="w-3.5 h-3.5" />
-                                        </button>
-                                      </div>
-                                    </div>
-                                  </div>
-                                </div>
-                              ) : (
-                                <div className="bg-gradient-to-br from-amber-50 via-white to-orange-50/70 p-5 sm:p-6 rounded-3xl border-2 border-amber-300 shadow-sm flex flex-col gap-4 animate-in fade-in slide-in-from-top-2">
-                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-amber-200/80 pb-4">
-                                    <div className="flex items-start gap-3">
-                                      <div className="p-2.5 rounded-2xl bg-amber-500 text-white shadow-sm mt-0.5">
-                                        <Clock className="w-5 h-5 stroke-[2.5]" />
-                                      </div>
-                                      <div>
-                                        <div className="flex items-center gap-2 flex-wrap mb-1">
-                                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
-                                            Contract Upgrade In Progress
-                                          </span>
-                                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-300 flex items-center gap-1">
-                                            <AlertTriangle className="w-3 h-3 text-rose-600 stroke-[3]" />
-                                            Payment Due
-                                          </span>
-                                        </div>
-                                        <h4 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-                                          User Upgrading to Tier 2 • Total Amount Remaining
-                                        </h4>
-                                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                                          The user is currently upgrading to <strong>Tier 2 (Institutional Direct Channel)</strong>. The total settlement amount is remaining, and payments are due per the 2-part schedule.
-                                        </p>
-                                      </div>
-                                    </div>
-
-                                    <div className="flex sm:flex-col items-baseline sm:items-end justify-between sm:justify-start gap-1 bg-white/90 sm:bg-transparent p-3 sm:p-0 rounded-2xl border sm:border-0 border-amber-200/80">
-                                      <span className="text-[10px] uppercase font-extrabold text-slate-400 block tracking-wider">
-                                        Total Amount Left
-                                      </span>
-                                      <span className="text-2xl sm:text-3xl font-black text-rose-600 font-mono">
-                                        ₹1,17,000
-                                      </span>
-                                      <span className="text-[10px] text-amber-800 font-bold">2-Part Upgrade Schedule</span>
-                                    </div>
-                                  </div>
-
-                                  {/* Payment Urgent Notice Banner */}
-                                  <div className="p-3.5 bg-gradient-to-r from-rose-50 via-amber-50/80 to-rose-50 rounded-2xl border-2 border-rose-300 flex items-start gap-3 text-xs text-rose-950 shadow-xs">
-                                    <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                                    <div className="flex flex-col gap-1 w-full">
-                                      <div className="flex items-center justify-between flex-wrap gap-2">
-                                        <div className="flex items-center gap-2">
-                                          <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-rose-600 text-white shadow-2xs">
-                                            PAYMENT NOTICE
-                                          </span>
-                                          <strong className="text-rose-950 font-bold text-xs sm:text-sm">
-                                            Payment has started from today (Today's Due)
-                                          </strong>
-                                        </div>
-                                        <span className="text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                                          Deadline: Today 11:00 AM (Last Date)
-                                        </span>
-                                      </div>
-                                      <p className="text-rose-800 font-medium text-[11.5px] leading-relaxed">
-                                        Payment has started from today — today's due. Payment must be completed by <strong>11:00 AM today (October 24, 2026) — today is the last date</strong>.
-                                      </p>
-                                      <div className="p-1.5 px-2.5 rounded-lg bg-amber-100/90 border border-amber-300 text-amber-950 text-[11px] font-bold flex items-center gap-1.5 mt-0.5 w-fit">
-                                        <span>⚠️ Note: This is the last chance, make the right decision and move forward.</span>
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  {/* Schedule Breakdown Cards */}
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                                    <div className="p-4 rounded-2xl border-2 flex flex-col justify-between gap-3 bg-white border-rose-400 shadow-xs ring-2 ring-rose-500/10">
-                                      <div className="flex items-start justify-between gap-2">
-                                        <div>
-                                          <div className="flex items-center gap-1.5 mb-1">
-                                            <span className="w-2 h-2 rounded-full bg-rose-600 animate-ping"></span>
-                                            <span className="text-[10px] font-black uppercase tracking-wider text-rose-700">
-                                              Part 1 • Immediate Advance (Today's Due)
-                                            </span>
-                                          </div>
-                                          <div className="text-sm font-bold text-slate-900">Advance Activation Payment</div>
-                                          <div className="text-xs text-slate-600 mt-1 leading-relaxed">
-                                            Payment started today (<strong>Today's Due</strong>). Must be completed by <strong>11:00 AM today (Oct 24, 2026) — today is the last date</strong>.
-                                          </div>
-                                          <div className="mt-1.5 text-[10px] font-bold text-amber-900 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 inline-block">
-                                            Note: This is the last chance, make the right decision and move forward.
-                                          </div>
-                                        </div>
-                                        <span className="text-lg font-black font-mono shrink-0 text-rose-600">
-                                          ₹17,000
-                                        </span>
-                                      </div>
-
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setTierInstallmentChoice('advance');
-                                          setShowTierPaymentModal(true);
-                                        }}
-                                        className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 text-white font-bold text-xs shadow-md hover:shadow-rose-500/20 active:scale-98 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                                      >
-                                        <span>Pay Advance ₹17,000 Now</span>
-                                        <ArrowRight className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-
-                                    <div className="p-4 rounded-2xl border flex flex-col justify-between gap-3 bg-slate-50/80 border-slate-200/80">
-                                      <div className="flex items-start justify-between gap-2">
-                                        <div>
-                                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block mb-1">
-                                            Part 2 • Remaining Balance
-                                          </span>
-                                          <div className="text-sm font-bold text-slate-900">Remaining Balance Payment</div>
-                                          <div className="text-xs text-slate-500 mt-0.5">
-                                            Schedule Date: <strong>02-11-2026</strong> (Post-Advance)
-                                          </div>
-                                        </div>
-                                        <span className="text-lg font-black text-slate-800 font-mono">₹1,00,000</span>
-                                      </div>
-
-                                      <div className="text-[11px] font-medium text-slate-500 bg-white p-2 rounded-xl border border-slate-200/60 text-center">
-                                        Unlocks upon Advance Clearance
-                                      </div>
-                                    </div>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                            )}
-
-                            {/* Tier 2 Upgrade Settlement Invoice & Payment Card */}
-                            {tierUpgradeReviewStatus === 'approved' && (
-                              <div className="bg-gradient-to-br from-purple-50/95 via-white to-indigo-50/70 p-6 rounded-3xl border-2 border-purple-300 flex flex-col gap-5 shadow-sm animate-in fade-in slide-in-from-top-3">
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-purple-100 pb-4">
-                                  <div className="flex items-start gap-3">
-                                    <div className="p-3 rounded-2xl bg-purple-600 text-white shadow-sm mt-0.5">
-                                      <Sparkles className="w-5 h-5 text-amber-300" />
+                            {/* Earning & Monthly Payout Summary Boxes */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              {/* 1. Earnings Box */}
+                              <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col justify-between gap-4">
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 flex items-center justify-center shrink-0">
+                                      <TrendingUp className="w-5 h-5" />
                                     </div>
                                     <div>
-                                      <div className="flex items-center gap-2 flex-wrap mb-1">
-                                        <span className="px-2.5 py-0.5 rounded-md bg-purple-100 text-purple-900 text-[10px] font-black uppercase tracking-wider border border-purple-200">
-                                          Tier 2 Contract Settlement
+                                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
+                                        Operator Revenue
+                                      </span>
+                                      <h5 className="text-sm sm:text-base font-bold text-slate-900">
+                                        Total Earnings
+                                      </h5>
+                                    </div>
+                                  </div>
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                                    Not Started
+                                  </span>
+                                </div>
+
+                                <div className="flex flex-col gap-1">
+                                  <span className="text-2xl sm:text-3xl font-black font-mono text-slate-900">
+                                    ₹0.00
+                                  </span>
+                                  <span className="text-xs font-semibold text-slate-500">
+                                    No income recorded yet
+                                  </span>
+                                </div>
+
+                                <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
+                                  Business operations have not started yet. Live earnings will be displayed here once the venue launches.
+                                </div>
+                              </div>
+
+                              {/* 2. Monthly Payout Box */}
+                              <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col justify-between gap-4">
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 flex items-center justify-center shrink-0">
+                                      <Wallet className="w-5 h-5" />
+                                    </div>
+                                    <div>
+                                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
+                                        Profit Transfer (SBI)
+                                      </span>
+                                      <h5 className="text-sm sm:text-base font-bold text-slate-900">
+                                        Monthly Payout
+                                      </h5>
+                                    </div>
+                                  </div>
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                                    Pre-Launch
+                                  </span>
+                                </div>
+
+                                <div className="flex flex-col gap-1">
+                                  <span className="text-2xl sm:text-3xl font-black font-mono text-slate-900">
+                                    ₹0.00 <span className="text-xs font-medium text-slate-400">/ month</span>
+                                  </span>
+                                  <span className="text-xs font-semibold text-slate-500">
+                                    No payout active yet
+                                  </span>
+                                </div>
+
+                                <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
+                                  Monthly profit-share disbursements will begin automatically after commercial operations commence.
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Tier 2 Payment Invoice Download Box */}
+                            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-50/90 via-slate-50 to-emerald-50/70 border-2 border-emerald-300/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                              <div className="flex items-start sm:items-center gap-3.5">
+                                <div className="w-11 h-11 rounded-2xl bg-[#007a3e] text-white flex items-center justify-center shrink-0 shadow-md shadow-emerald-700/25">
+                                  <Receipt className="w-5 h-5 text-white" />
+                                </div>
+                                <div className="flex flex-col gap-0.5">
+                                  <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#007a3e] text-white shadow-2xs flex items-center gap-1">
+                                      <Check className="w-3 h-3 stroke-[3]" />
+                                      Official Tax Invoice
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                      Tier 2 Paid in Full
+                                    </span>
+                                    <span className="text-[11px] font-mono text-slate-500 font-semibold">
+                                      INV-IL-2026-WB-7983
+                                    </span>
+                                  </div>
+                                  <h5 className="text-sm sm:text-base font-bold text-slate-900">
+                                    Tier 2 Contract Settlement Invoice
+                                  </h5>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+                                <button
+                                  type="button"
+                                  onClick={handleDownloadTier2Invoice}
+                                  className="px-4 sm:px-5 py-2.5 rounded-xl bg-[#007a3e] hover:bg-[#006030] text-white font-bold text-xs shadow-md shadow-emerald-700/20 transition-all cursor-pointer flex items-center gap-2 active:scale-95"
+                                >
+                                  <Download className="w-4 h-4 text-white" />
+                                  <span>Download Invoice</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* NOC Certificate Download Box */}
+                            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-slate-50 via-emerald-50/50 to-slate-50 border-2 border-slate-200/90 hover:border-emerald-300/80 transition-colors shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                              <div className="flex items-start sm:items-center gap-3.5">
+                                <div className="w-11 h-11 rounded-2xl bg-slate-900 text-emerald-400 flex items-center justify-center shrink-0 shadow-md shadow-slate-900/15">
+                                  <ShieldCheck className="w-5 h-5" />
+                                </div>
+                                <div className="flex flex-col gap-0.5">
+                                  <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-900 text-white shadow-2xs flex items-center gap-1">
+                                      <Check className="w-3 h-3 stroke-[3] text-emerald-400" />
+                                      Official NOC Certificate
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                      Zero Dues • Cleared
+                                    </span>
+                                    <span className="text-[11px] font-mono text-slate-500 font-semibold">
+                                      NOC-IL-2026-WB-7983
+                                    </span>
+                                  </div>
+                                  <h5 className="text-sm sm:text-base font-bold text-slate-900">
+                                    No Objection Certificate (NOC)
+                                  </h5>
+                                  <p className="text-xs text-slate-500">
+                                    Official treasury &amp; operational clearance certificate confirming 100% settled dues and zero pending liability.
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+                                <button
+                                  type="button"
+                                  onClick={handleDownloadNocCertificate}
+                                  className="px-4 sm:px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-md shadow-slate-900/20 transition-all cursor-pointer flex items-center gap-2 active:scale-95"
+                                >
+                                  <Download className="w-4 h-4 text-emerald-400" />
+                                  <span>Download NOC</span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* SUB-TAB: PAYMENT HISTORY */}
+                        {paymentSubTab === 'history' && (() => {
+                          const baseHistoryRecords = [
+                            {
+                              id: 'TXN-01',
+                              date: '05 Jun 2025',
+                              time: '12:30 IST',
+                              txnId: 'UPI/515612309471/SBIN',
+                              particulars: 'GST File Amount',
+                              subtext: 'MNOP, PPOP GST, and ITC return settlement',
+                              category: 'Statutory Filing',
+                              methodType: 'UPI',
+                              methodDetail: 'UPI • State Bank of India',
+                              amount: 5000,
+                              status: 'Settled',
+                            },
+                            {
+                              id: 'TXN-02',
+                              date: '15 Jul 2025',
+                              time: '15:18 IST',
+                              txnId: 'NEFT/SBIN0000042/715202544910',
+                              particulars: 'FSSAI License Amount',
+                              subtext: 'Food safety & trade license regulatory allocation',
+                              category: 'License Fee',
+                              methodType: 'NEFT',
+                              methodDetail: 'NEFT • SBI Bangaon',
+                              amount: 17000,
+                              status: 'Settled',
+                            },
+                            {
+                              id: 'TXN-03',
+                              date: '23 Sep 2025',
+                              time: '16:05 IST',
+                              txnId: 'IMPS/526616054821/SBIN',
+                              particulars: 'Court Case Dismissal Amount',
+                              subtext: 'Formal judicial tribunal case closure settlement',
+                              category: 'Tribunal Closure',
+                              methodType: 'IMPS',
+                              methodDetail: 'IMPS • State Bank of India',
+                              amount: 15000,
+                              status: 'Settled',
+                            },
+                            {
+                              id: 'TXN-04',
+                              date: '28 Oct 2025',
+                              time: '11:15 IST',
+                              txnId: 'RTGS/SBIN0000042/102820251402',
+                              particulars: 'Amount of Agreement',
+                              subtext: 'Original bound contract agreement capital (Tier 3 Baseline)',
+                              category: 'Capital Deposit',
+                              methodType: 'RTGS',
+                              methodDetail: 'RTGS • SBI Bangaon',
+                              amount: 140000,
+                              status: 'Settled',
+                            },
+                            {
+                              id: 'TXN-05',
+                              date: '28 Nov 2025',
+                              time: '11:50 IST',
+                              txnId: 'UPI/533211507824/SBIN',
+                              particulars: 'Allowance Amount',
+                              subtext: 'Operational subsistence & field allowance settlement',
+                              category: 'Allowance',
+                              methodType: 'UPI',
+                              methodDetail: 'UPI • State Bank of India',
+                              amount: 5000,
+                              status: 'Settled',
+                            },
+                            {
+                              id: 'TXN-06',
+                              date: '14 Jun 2026',
+                              time: '14:42 IST',
+                              txnId: 'NEFT/SBIN0000042/614202688319',
+                              particulars: 'Bidding Amount',
+                              subtext: 'Auction deposit & tender allotment security',
+                              category: 'Deposit',
+                              methodType: 'NEFT',
+                              methodDetail: 'NEFT • SBI Bangaon',
+                              amount: 13000,
+                              status: 'Settled',
+                            },
+                            {
+                              id: 'TXN-07',
+                              date: '28 Jun 2026',
+                              time: '10:20 IST',
+                              txnId: 'UPI/617940281533/SBIN',
+                              particulars: 'Court Agreement Amount',
+                              subtext: 'Judicial magistrate agreement processing fee',
+                              category: 'Legal Fee',
+                              methodType: 'UPI',
+                              methodDetail: 'UPI • State Bank of India',
+                              amount: 11500,
+                              status: 'Settled',
+                            },
+                            {
+                              id: 'TXN-08',
+                              date: '18 Sep 2026',
+                              time: '13:10 IST',
+                              txnId: 'RTGS/SBIN0000042/918202677301',
+                              particulars: 'Special Request Processing Fee (1.5 Cr Valuation)',
+                              subtext: 'Institutional protocol processing fee for 1.5 Crores asset limit',
+                              category: 'Special Protocol',
+                              methodType: 'RTGS',
+                              methodDetail: 'RTGS • SBI Bangaon',
+                              amount: 50000,
+                              status: 'Settled',
+                            },
+                            {
+                              id: 'TXN-09',
+                              date: '21 Oct 2026',
+                              time: '17:45 IST',
+                              txnId: tierAdvancePaidId || 'UPI/629841059284/YESB',
+                              particulars: 'Tier 2 Upgrade — Part 1: Advance Activation',
+                              subtext: 'RSPD Protocol activation installment (Ref: IL-UPG-7983-2026-WB)',
+                              category: 'Tier 2 Upgrade',
+                              methodType: 'UPI',
+                              methodDetail: 'UPI • YES Bank',
+                              amount: 17000,
+                              status: 'Settled',
+                            },
+                            {
+                              id: 'TXN-10',
+                              date: '02 Nov 2026',
+                              time: '10:32 IST',
+                              txnId: tierFinalPaidId || 'NEFT/SBIN0000042/849201948102',
+                              particulars: 'Tier 2 Upgrade — Part 2: Remaining Settlement',
+                              subtext: 'Final contract settlement (Ref: IL-UPG-7983-2026-WB)',
+                              category: 'Tier 2 Upgrade',
+                              methodType: 'NEFT',
+                              methodDetail: 'NEFT • SBI Bangaon',
+                              amount: 100000,
+                              status: 'Settled',
+                            },
+                          ];
+
+                          let runningTotal = 0;
+                          const recordsWithBalance = baseHistoryRecords.map((rec) => {
+                            runningTotal += rec.amount;
+                            return { ...rec, cumulativeTotal: runningTotal };
+                          });
+
+                          const orderedRecords = [...recordsWithBalance].reverse();
+                          const totalPaidAll = runningTotal;
+
+                          const query = paymentHistorySearch.trim().toLowerCase();
+                          const filteredRecords = orderedRecords.filter((rec) => {
+                            const matchesMethod =
+                              paymentHistoryMethodFilter === 'ALL' || rec.methodType === paymentHistoryMethodFilter;
+                            const matchesQuery =
+                              !query ||
+                              rec.txnId.toLowerCase().includes(query) ||
+                              rec.particulars.toLowerCase().includes(query) ||
+                              rec.subtext.toLowerCase().includes(query) ||
+                              rec.methodDetail.toLowerCase().includes(query) ||
+                              rec.date.toLowerCase().includes(query);
+                            return matchesMethod && matchesQuery;
+                          });
+
+                          const filteredTotal = filteredRecords.reduce((sum, r) => sum + r.amount, 0);
+
+                          return (
+                            <div className="flex flex-col gap-5 animate-in fade-in duration-300">
+                              {/* Statement Header Card */}
+                              <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs flex flex-col gap-4">
+                                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                                  <div className="flex items-start sm:items-center gap-3.5">
+                                    <div className="w-11 h-11 rounded-2xl bg-slate-900 text-emerald-400 flex items-center justify-center shrink-0 shadow-xs">
+                                      <Landmark className="w-5 h-5" />
+                                    </div>
+                                    <div>
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded">
+                                          Official Payment Statement
                                         </span>
-                                        <span className="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase tracking-wider border border-emerald-300 flex items-center gap-1">
-                                          <Check className="w-3 h-3 stroke-[3]" />
-                                          Review Completed & Approved ({upgradeApprovalDate})
+                                        <span className="text-[11px] font-mono text-slate-500">
+                                          A/C: Indus@Milan@2026
                                         </span>
-                                        <span className="text-xs font-mono text-slate-500">Ref: {upgradeTrackingCode}</span>
                                       </div>
-                                      <h4 className="text-base sm:text-lg font-bold text-slate-900">
-                                        RSPD Protocol 2-Part Upgrade Settlement • Milan Biswas
+                                      <h4 className="text-base sm:text-lg font-bold text-slate-900 mt-1">
+                                        Transaction &amp; Remittance Statement — Milan Biswas
                                       </h4>
-                                      <p className="text-xs text-slate-600 mt-0.5">
-                                        Pay <strong>₹17,000 in advance</strong> to activate your Tier 2 contract, then the remaining <strong>1 Lakh (₹1,00,000)</strong> balance.
+                                      <p className="text-xs text-slate-500">
+                                        Statement Period: 05 Jun 2025 – 02 Nov 2026 &bull; Currency: INR (₹) &bull; License: WB27/0428/7983/2026
                                       </p>
                                     </div>
                                   </div>
-                                  <div className="flex sm:flex-col items-baseline sm:items-end justify-between sm:justify-start gap-1">
-                                    <span className="text-[10px] uppercase font-extrabold text-slate-400 block tracking-wider">Total Net Payable</span>
-                                    <span className="text-2xl sm:text-3xl font-black text-purple-950 font-mono">
-                                      {formatINR(calculateUpgradeCost('tier2').netPayable)}
-                                    </span>
-                                    <span className="text-[10px] text-slate-500 font-medium">₹17,000 Advance + ₹1,00,000 Rem.</span>
+
+                                  <div className="flex items-center gap-2 self-start md:self-auto">
+                                    <button
+                                      type="button"
+                                      onClick={() => window.print()}
+                                      className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs transition-colors flex items-center gap-1.5 cursor-pointer active:scale-95"
+                                    >
+                                      <Printer className="w-3.5 h-3.5 text-slate-600" />
+                                      <span>Print Statement</span>
+                                    </button>
                                   </div>
                                 </div>
 
-                                {/* Payment Banner (Confirmed / Notice) */}
-                                {tierInstallmentStage === 'fully_paid' ? (
-                                  <div className="p-3.5 bg-gradient-to-r from-emerald-50 via-teal-50/80 to-emerald-50 border-2 border-emerald-300 rounded-2xl flex items-start gap-3 shadow-xs">
-                                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                                    <div className="flex flex-col gap-1 text-xs text-emerald-950 flex-1">
-                                      <div className="flex items-center justify-between flex-wrap gap-2">
-                                        <div className="flex items-center gap-2">
-                                          <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-600 text-white shadow-2xs">
-                                            PAYMENT CONFIRMED
-                                          </span>
-                                          <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-700 text-white shadow-2xs flex items-center gap-1">
-                                            <Check className="w-3 h-3 stroke-[3]" />
-                                            PROCESSED TODAY
-                                          </span>
-                                          <strong className="text-emerald-950 font-bold text-xs sm:text-sm">
-                                            Payment Processed Successfully Today — 2 November 2026
-                                          </strong>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                          <span className="text-[10px] font-bold text-emerald-900 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300 flex items-center gap-1">
-                                            <Check className="w-3 h-3 stroke-[3]" />
-                                            Processed: 2 November 2026
-                                          </span>
-                                          <span className="text-[10px] font-bold text-slate-700 bg-white px-2 py-0.5 rounded border border-slate-200">
-                                            Paid: 1.39 pm 30 October
-                                          </span>
-                                        </div>
-                                      </div>
-                                      <p className="text-emerald-800 font-medium text-[11.5px] leading-relaxed">
-                                        Today, the 2nd November 2026, the remaining payment of <strong>₹1,00,000</strong> has been <strong>successfully processed</strong>. Payment method: <strong>NEFT SBI Branch Bangaon</strong>. Bank Transaction ID: <strong className="font-mono text-emerald-950 bg-emerald-100/90 px-1.5 py-0.5 rounded border border-emerald-300">{tierFinalPaidId}</strong>. Payment time: <strong>1.39 pm 30 October</strong>. All remaining updates are live on the website, and Tier 2 Agreement is fully activated.
-                                      </p>
-                                    </div>
-                                  </div>
-                                ) : tierInstallmentStage === 'advance_paid' ? (
-                                  <div className="p-3.5 bg-gradient-to-r from-amber-50 via-rose-50 to-amber-50 border-2 border-amber-300 rounded-2xl flex items-start gap-3 shadow-xs">
-                                    <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                                    <div className="flex flex-col gap-1 text-xs text-slate-900 flex-1">
-                                      <div className="flex items-center justify-between flex-wrap gap-2">
-                                        <div className="flex items-center gap-2">
-                                          <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-rose-600 text-white shadow-2xs">
-                                            PAYMENT NOTICE
-                                          </span>
-                                          <strong className="text-rose-950 font-bold text-xs sm:text-sm">
-                                            Part 2 Due: Remaining ₹1,00,000 Payment
-                                          </strong>
-                                        </div>
-                                        <span className="text-[10px] font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded border border-amber-300">
-                                          Deadline: 2 November 2026, on or before 11:00 AM
-                                        </span>
-                                      </div>
-                                      <p className="text-slate-700 font-medium text-[11.5px] leading-relaxed">
-                                        Earlier, the ₹17,000 payment has been made and completed. The user now has to make the remaining payment of <strong>₹1,00,000</strong>, which should be made <strong>on or before 11:00 AM, 2 November 2026</strong>.
-                                      </p>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="p-3.5 bg-gradient-to-r from-rose-50 via-amber-50/80 to-rose-50 border-2 border-rose-300 rounded-2xl flex items-start gap-3 shadow-xs">
-                                    <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                                    <div className="flex flex-col gap-1 text-xs text-rose-950 flex-1">
-                                      <div className="flex items-center justify-between flex-wrap gap-2">
-                                        <div className="flex items-center gap-2">
-                                          <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-rose-600 text-white shadow-2xs">
-                                            PAYMENT NOTICE
-                                          </span>
-                                          <strong className="text-rose-950 font-bold text-xs sm:text-sm">
-                                            Payment has started from today — Today's Due
-                                          </strong>
-                                        </div>
-                                        <span className="text-[10px] font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded border border-amber-300">
-                                          Deadline: 11:00 AM Today (Last Date)
-                                        </span>
-                                      </div>
-                                      <p className="text-rose-800 font-medium text-[11.5px] leading-relaxed">
-                                        Payment has started from today (today's due). Payment must be completed by <strong>11:00 AM today (October 24, 2026) — today is the last date</strong>.
-                                      </p>
-                                      <div className="p-1.5 px-2.5 rounded-lg bg-amber-100/90 border border-amber-300 text-amber-950 text-[11px] font-bold flex items-center gap-1.5 mt-0.5 w-fit">
-                                        <span>⚠️ Note: This is the last chance, make the right decision and move forward.</span>
-                                      </div>
-                                    </div>
-                                  </div>
-                                )}
-
-                                {/* Ledger Breakdown */}
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                                  <div className="p-3 rounded-xl bg-white border border-slate-200/90 shadow-2xs">
-                                    <span className="text-slate-400 block text-[9.5px] uppercase font-extrabold tracking-wider">Gross Fee</span>
-                                    <span className="text-sm sm:text-base font-bold text-slate-900 font-mono">₹2,70,000</span>
-                                    <span className="text-[9.5px] text-slate-500 block mt-0.5 font-medium">5–10 Yrs Validity</span>
-                                  </div>
-                                  <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/80 shadow-2xs">
-                                    <span className="text-emerald-800 block text-[9.5px] uppercase font-extrabold tracking-wider">Paid Baseline</span>
-                                    <span className="text-sm sm:text-base font-bold text-emerald-800 font-mono">- ₹1,40,000</span>
-                                    <span className="text-[9.5px] text-emerald-700 block mt-0.5 font-medium">Auto Credited</span>
-                                  </div>
-                                  <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/80 shadow-2xs">
-                                    <span className="text-emerald-800 block text-[9.5px] uppercase font-extrabold tracking-wider">Bidding Credit</span>
-                                    <span className="text-sm sm:text-base font-bold text-emerald-800 font-mono">- ₹13,000</span>
-                                    <span className="text-[9.5px] text-emerald-700 block mt-0.5 font-medium">Deposit Deducted</span>
-                                  </div>
-                                  <div className="p-3 rounded-xl bg-purple-50/70 border border-purple-200/90 shadow-2xs">
-                                    <span className="text-purple-900 block text-[9.5px] uppercase font-extrabold tracking-wider">Total Net</span>
-                                    <span className="text-sm sm:text-base font-black text-purple-950 font-mono">
-                                      {formatINR(calculateUpgradeCost('tier2').netPayable)}
+                                {/* Summary Metrics */}
+                                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                                  <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex flex-col gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                                      Total Paid (Settled)
                                     </span>
-                                    <span className="text-[9.5px] text-purple-700 block mt-0.5 font-semibold">Net Balance</span>
+                                    <span className="text-lg sm:text-xl font-black font-mono text-emerald-950">
+                                      {formatINR(totalPaidAll)}.00
+                                    </span>
+                                  </div>
+                                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                      Total Transactions
+                                    </span>
+                                    <span className="text-lg sm:text-xl font-black font-mono text-slate-900">
+                                      {baseHistoryRecords.length} Records
+                                    </span>
+                                  </div>
+                                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                      Last Payment Date
+                                    </span>
+                                    <span className="text-sm sm:text-base font-bold font-mono text-slate-900 mt-0.5">
+                                      02 Nov 2026
+                                    </span>
+                                  </div>
+                                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                      Ledger Status
+                                    </span>
+                                    <span className="text-xs sm:text-sm font-bold text-emerald-700 flex items-center gap-1.5 mt-1">
+                                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                      100% Reconciled
+                                    </span>
                                   </div>
                                 </div>
+                              </div>
 
-                                  {/* Single Payment Box (Active settlement state) */}
-                                  <div className="pt-1">
-                                    <div className={`p-4 sm:p-5 rounded-2xl border-2 flex flex-col md:flex-row md:items-center justify-between gap-4 ${
-                                      tierInstallmentStage === 'fully_paid'
-                                        ? 'border-emerald-300 bg-emerald-50/50 shadow-xs ring-2 ring-emerald-500/15'
-                                        : 'border-purple-300 bg-white shadow-xs ring-2 ring-purple-600/10'
-                                    }`}>
-                                      <div>
-                                        <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                                          <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border ${
-                                            tierInstallmentStage === 'fully_paid'
-                                              ? 'text-emerald-900 bg-emerald-100 border-emerald-300'
-                                              : 'text-purple-900 bg-purple-100 border-purple-200'
-                                          }`}>
-                                            Part 2: Remaining Contract Balance
-                                          </span>
-                                          {tierInstallmentStage === 'fully_paid' ? (
-                                            <>
-                                              <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black flex items-center gap-1 shadow-2xs">
-                                                <Check className="w-3 h-3 stroke-[3]" />
-                                                Payment Successful • Fully Paid
-                                              </span>
-                                              <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-black border border-emerald-300 flex items-center gap-1">
-                                                <Check className="w-3 h-3 stroke-[3]" />
-                                                Successfully Processed Today
-                                              </span>
-                                              <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900 text-[10px] font-black border border-blue-300">
-                                                Processed: 2 November 2026
-                                              </span>
-                                            </>
-                                          ) : (
-                                            <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-900 text-[10px] font-black border border-rose-300">
-                                              Due on or before 11:00 AM, 2 Nov 2026
-                                            </span>
-                                          )}
-                                          <span className="text-[10px] text-emerald-800 font-bold bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300">
-                                            ₹17,000 Advance Completed Earlier
-                                          </span>
-                                        </div>
-                                        <div className="text-2xl sm:text-3xl font-black text-slate-900 font-mono">
-                                          ₹1,00,000 <span className="text-xs font-normal text-slate-500">({tierInstallmentStage === 'fully_paid' ? 'Fully Settled' : '1 Lakh'})</span>
-                                        </div>
-                                        {tierInstallmentStage === 'fully_paid' ? (
-                                          <div className="text-xs text-slate-700 mt-1 space-y-0.5 max-w-xl">
-                                            <div>
-                                              Payment Method: <strong className="text-slate-900">NEFT SBI Branch Bangaon</strong> • Paid: <strong className="text-emerald-900 font-bold">1.39 pm 30 October</strong>
-                                            </div>
-                                            <p className="text-[11.5px] text-slate-600 leading-relaxed">
-                                              Today, the 2nd November 2026, the remaining payment has been <strong>successfully processed</strong>. Bank Transaction ID: <strong className="font-mono text-emerald-950 bg-white px-1.5 py-0.5 rounded border border-emerald-200">{tierFinalPaidId}</strong>. All remaining balance payments are fully processed and closed.
-                                            </p>
-                                          </div>
-                                        ) : (
-                                          <p className="text-[11.5px] text-slate-600 mt-1 max-w-xl leading-relaxed">
-                                            Earlier, 17,000 payment was completed. The remaining 1 Lakh balance is due and must be made <strong>on or before 11:00 AM, 2 November 2026</strong>.
-                                          </p>
-                                        )}
-                                      </div>
+                              {/* Search & Filter Toolbar */}
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-xs">
+                                <div className="relative flex-1">
+                                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                  <input
+                                    type="text"
+                                    value={paymentHistorySearch}
+                                    onChange={(e) => setPaymentHistorySearch(e.target.value)}
+                                    placeholder="Search by Transaction ID, UTR, Particulars, or Bank..."
+                                    className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+                                  />
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {['ALL', 'NEFT', 'RTGS', 'UPI', 'IMPS'].map((method) => (
+                                    <button
+                                      key={method}
+                                      type="button"
+                                      onClick={() => setPaymentHistoryMethodFilter(method)}
+                                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                                        paymentHistoryMethodFilter === method
+                                          ? 'bg-slate-900 text-white shadow-2xs'
+                                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                      }`}
+                                    >
+                                      {method === 'ALL' ? 'All Methods' : method}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
 
-                                      <div className="shrink-0 w-full md:w-auto">
-                                        {tierInstallmentStage === 'fully_paid' ? (
-                                          <div className="p-3 bg-white rounded-xl border border-emerald-200 shadow-2xs space-y-1 text-left sm:text-right">
-                                            <div className="text-[10px] uppercase font-bold text-slate-400">NEFT Transaction ID</div>
-                                            <div className="text-xs font-mono font-bold text-emerald-900">{tierFinalPaidId}</div>
-                                            <div className="text-[10.5px] text-emerald-700 font-semibold flex items-center justify-start sm:justify-end gap-1">
-                                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                              <span>Successfully Processed Today (2 Nov)</span>
-                                            </div>
-                                          </div>
-                                        ) : (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setTierInstallmentChoice('remaining');
-                                              setShowTierPaymentModal(true);
-                                            }}
-                                            className="w-full md:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-extrabold text-sm shadow-md shadow-purple-600/25 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
+                              {/* Bank Statement Table */}
+                              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-left border-collapse min-w-[780px]">
+                                    <thead>
+                                      <tr className="bg-slate-900 text-slate-200 text-[10px] font-extrabold uppercase tracking-wider">
+                                        <th className="py-3 px-4">Date &amp; Time</th>
+                                        <th className="py-3 px-4">Transaction ID / UTR</th>
+                                        <th className="py-3 px-4">Particulars</th>
+                                        <th className="py-3 px-4">Payment Method</th>
+                                        <th className="py-3 px-4 text-right">Amount Paid (₹)</th>
+                                        <th className="py-3 px-4 text-right">Cumulative (₹)</th>
+                                        <th className="py-3 px-4 text-center">Status</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 text-xs">
+                                      {filteredRecords.length === 0 ? (
+                                        <tr>
+                                          <td colSpan={7} className="py-10 px-4 text-center text-slate-500 text-xs">
+                                            No transactions match your current search or filter.
+                                          </td>
+                                        </tr>
+                                      ) : (
+                                        filteredRecords.map((rec, idx) => (
+                                          <tr
+                                            key={rec.id}
+                                            className={`transition-colors hover:bg-emerald-50/40 ${
+                                              idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'
+                                            }`}
                                           >
-                                            <CreditCard className="w-4 h-4" />
-                                            <span>Pay Remaining ₹1,00,000</span>
-                                            <ArrowRight className="w-4 h-4" />
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
+                                            <td className="py-3.5 px-4 whitespace-nowrap align-top">
+                                              <div className="font-bold text-slate-900 font-mono text-[11px]">{rec.date}</div>
+                                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">{rec.time}</div>
+                                            </td>
+                                            <td className="py-3.5 px-4 align-top">
+                                              <span className="font-mono text-[11px] font-semibold text-slate-800 bg-slate-100 px-2 py-1 rounded-md border border-slate-200/80 inline-block break-all">
+                                                {rec.txnId}
+                                              </span>
+                                            </td>
+                                            <td className="py-3.5 px-4 align-top max-w-[260px]">
+                                              <div className="font-bold text-slate-900 leading-snug">{rec.particulars}</div>
+                                              <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">{rec.subtext}</div>
+                                            </td>
+                                            <td className="py-3.5 px-4 whitespace-nowrap align-top">
+                                              <span
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                                                  rec.methodType === 'UPI'
+                                                    ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                                    : rec.methodType === 'NEFT'
+                                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                                    : rec.methodType === 'RTGS'
+                                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                                    : 'bg-sky-50 text-sky-800 border-sky-200'
+                                                }`}
+                                              >
+                                                <CreditCard className="w-3 h-3 shrink-0" />
+                                                <span>{rec.methodDetail}</span>
+                                              </span>
+                                            </td>
+                                            <td className="py-3.5 px-4 text-right whitespace-nowrap align-top">
+                                              <span className="font-mono font-extrabold text-slate-900 text-xs">
+                                                {formatINR(rec.amount)}.00
+                                              </span>
+                                            </td>
+                                            <td className="py-3.5 px-4 text-right whitespace-nowrap align-top">
+                                              <span className="font-mono font-semibold text-slate-500 text-[11px]">
+                                                {formatINR(rec.cumulativeTotal)}.00
+                                              </span>
+                                            </td>
+                                            <td className="py-3.5 px-4 text-center whitespace-nowrap align-top">
+                                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                                <Check className="w-3 h-3 stroke-[3]" />
+                                                <span>{rec.status}</span>
+                                              </span>
+                                            </td>
+                                          </tr>
+                                        ))
+                                      )}
+                                    </tbody>
+                                    <tfoot>
+                                      <tr className="bg-slate-50 border-t-2 border-slate-200 text-xs">
+                                        <td colSpan={4} className="py-3 px-4 font-bold text-slate-700">
+                                          Showing {filteredRecords.length} of {baseHistoryRecords.length} verified transactions
+                                        </td>
+                                        <td className="py-3 px-4 text-right font-mono font-black text-emerald-800 text-sm">
+                                          {formatINR(filteredTotal)}.00
+                                        </td>
+                                        <td colSpan={2} className="py-3 px-4 text-right text-[11px] font-semibold text-slate-500">
+                                          Treasury Cleared
+                                        </td>
+                                      </tr>
+                                    </tfoot>
+                                  </table>
                                 </div>
-                            )}
+                              </div>
+                            </div>
+                          );
+                        })()}
+                        {paymentSubTab === 'details' && (
+                          <div className="flex flex-col gap-6 animate-in fade-in duration-300">
+                            {/* Publishing Notice Banner */}
+                            <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-xs">
+                              <div className="flex items-center gap-3">
+                                <div className="p-2 rounded-xl bg-emerald-600 text-white shrink-0">
+                                  <Sparkles className="w-4 h-4" />
+                                </div>
+                                <div className="text-xs text-emerald-950 font-medium">
+                                  <strong className="font-extrabold text-emerald-900 block text-sm">Official Account Notice</strong>
+                                  <span>All payment transactions and bank statement records are available on the Payment History page.</span>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => navigateTo('payments', 'history')}
+                                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shrink-0 transition-colors shadow-2xs cursor-pointer active:scale-95"
+                              >
+                                View Payment History
+                              </button>
+                            </div>
 
-                            {/* Company Agreement (New RSPD Protocol) & Court Agreement Status */}
-                            <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-5 sm:p-6 rounded-3xl border-2 border-indigo-500/40 shadow-md flex flex-col gap-4 animate-in fade-in slide-in-from-top-2">
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-indigo-800/60 pb-4">
-                                <div className="flex items-start gap-3">
-                                  <div className="p-2.5 rounded-2xl bg-indigo-600 text-white shadow-md shadow-indigo-600/40 mt-0.5 border border-indigo-400/40">
-                                    <FileText className="w-5 h-5 text-indigo-100" />
+                            {/* Main Tier 2 Status Banner */}
+                            <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white rounded-3xl p-6 sm:p-7 shadow-md relative overflow-hidden border border-slate-700/60">
+                              <div className="absolute right-0 top-0 bottom-0 opacity-10 pointer-events-none flex items-center pr-6">
+                                <ShieldCheck className="w-52 h-52 text-emerald-400" />
+                              </div>
+                              <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+                                <div className="flex flex-col gap-2 max-w-2xl">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-xs uppercase tracking-widest font-extrabold text-emerald-400 bg-emerald-950/80 px-2.5 py-1 rounded-md border border-emerald-800/60 flex items-center gap-1.5">
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                                      Tier 2 Agreement (Active)
+                                    </span>
+                                    <span className="text-xs font-semibold text-slate-300">
+                                      Operator: <strong className="text-white font-bold">Milan Biswas</strong>
+                                    </span>
+                                    <span className="text-xs font-mono text-emerald-300/80 bg-slate-800 px-2 py-0.5 rounded border border-slate-700">
+                                      Ref: {upgradeTrackingCode}
+                                    </span>
                                   </div>
-                                  <div>
-                                    <div className="flex items-center gap-2 flex-wrap mb-1">
-                                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-500/30 text-indigo-200 border border-indigo-400/40">
-                                        Agreement Information
-                                      </span>
-                                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold text-amber-300 bg-amber-950/80 border border-amber-500/40">
-                                        New RSPD Protocol
-                                      </span>
-                                    </div>
-                                    <h4 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                                      Company Agreement & Court Agreement Status
-                                    </h4>
-                                    <p className="text-xs text-indigo-200/90 mt-1 leading-relaxed max-w-2xl">
-                                      The company is making an agreement according to the <strong className="text-white">New RSPD Protocol</strong>. The government court agreement will start after the company agreement is completed.
-                                    </p>
-                                  </div>
+                                  <h4 className="text-xl sm:text-2xl font-display font-bold text-white">
+                                    Monthly Operational Protocol & Company Disbursements
+                                  </h4>
+                                  <p className="text-xs text-slate-300 leading-relaxed">
+                                    Earlier under Tier 3, monthly operational expenses were payable directly by the operator. Because you are now in Tier 2, all recurring monthly operational expenses are 100% paid and disbursed directly by Indus Limited.
+                                  </p>
                                 </div>
-                                <div className="flex items-center gap-2 self-start sm:self-auto">
-                                  <span className="text-[11px] font-mono text-indigo-300 bg-indigo-950/90 px-3 py-1 rounded-lg border border-indigo-700/60 font-bold">
-                                    Protocol: RSPD-2026-AGR
+
+                                <div className="flex flex-col items-start md:items-end gap-1.5 bg-emerald-900/40 backdrop-blur-sm p-4 rounded-2xl border border-emerald-500/30 shrink-0">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Operator Monthly Liability</span>
+                                  <span className="text-2xl sm:text-3xl font-black text-white font-mono flex items-baseline gap-1">
+                                    ₹0.00 <span className="text-xs font-medium text-emerald-300">/ month</span>
+                                  </span>
+                                  <span className="text-[11px] text-emerald-200 font-bold bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/60">
+                                    100% Company-Funded
                                   </span>
                                 </div>
                               </div>
+                            </div>
 
-                              {/* Two Status Boxes: Company Agreement & Court Agreement */}
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                {/* 1. Company Agreement Status */}
-                                <div className="p-4 rounded-2xl bg-white/5 border border-indigo-400/25 backdrop-blur flex flex-col justify-between gap-3 hover:border-indigo-400/50 transition-all">
-                                  <div>
-                                    <div className="flex items-center justify-between gap-2 mb-2">
-                                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
-                                        <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-                                        Company Agreement
-                                      </span>
-                                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide bg-amber-500/20 text-amber-300 border border-amber-400/40 flex items-center gap-1">
-                                        <Clock className="w-3 h-3" />
-                                        Status: In Progress
-                                      </span>
-                                    </div>
-                                    <h5 className="text-sm font-bold text-white mb-1">
-                                      Making Agreement According to New RSPD Protocol
-                                    </h5>
-                                    <p className="text-xs text-slate-300 leading-relaxed">
-                                      The company is currently preparing and executing the agreement according to the <strong>New RSPD Protocol</strong> for Milan Biswas. Legal documentation, CA consultation, and partnership provisions are being drafted.
-                                    </p>
-                                  </div>
-                                  <div className="pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px]">
-                                    <span className="text-slate-400">Current Phase:</span>
-                                    <span className="font-bold text-amber-300 flex items-center gap-1">
-                                      In Progress (Company Agreement)
-                                    </span>
-                                  </div>
-                                </div>
-
-                                {/* 2. Court Agreement Status */}
-                                <div className="p-4 rounded-2xl bg-white/5 border border-indigo-400/25 backdrop-blur flex flex-col justify-between gap-3 hover:border-indigo-400/50 transition-all">
-                                  <div>
-                                    <div className="flex items-center justify-between gap-2 mb-2">
-                                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
-                                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                                        Court Agreement
-                                      </span>
-                                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide bg-slate-700/60 text-slate-200 border border-slate-500/40 flex items-center gap-1">
-                                        <Clock className="w-3 h-3 text-slate-400" />
-                                        Status: Will Start After Company Agreement
-                                      </span>
-                                    </div>
-                                    <h5 className="text-sm font-bold text-white mb-1">
-                                      Government Court Agreement Processing
-                                    </h5>
-                                    <p className="text-xs text-slate-300 leading-relaxed">
-                                      The government court agreement proceedings, notarization, stamp duty, and magistrate registration <strong>will start after the company agreement</strong> is completed and the remaining payment is cleared.
-                                    </p>
-                                  </div>
-                                  <div className="pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px]">
-                                    <span className="text-slate-400">Scheduled Trigger:</span>
-                                    <span className="font-bold text-indigo-300 flex items-center gap-1">
-                                      Starts After Company Agreement
-                                    </span>
-                                  </div>
-                                </div>
+                            {/* Confidential Treasury Notice */}
+                            <div className="p-4 sm:p-5 bg-slate-50 border border-slate-200/90 rounded-2xl flex items-start sm:items-center gap-3.5 text-xs text-slate-600">
+                              <div className="p-2.5 rounded-xl bg-slate-200 text-slate-700 shrink-0">
+                                <Lock className="w-5 h-5" />
                               </div>
-
-                              {/* Sequence Info Banner */}
-                              <div className="p-3 rounded-xl bg-indigo-900/40 border border-indigo-500/30 flex items-center gap-2.5 text-xs text-indigo-200">
-                                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                              <div className="leading-relaxed">
+                                <strong className="font-bold text-slate-900 block text-sm mb-0.5">Corporate Treasury Disbursement Policy</strong>
                                 <span>
-                                  <strong>Workflow Sequence:</strong> Advance Cleared (₹17,000) &rarr; <strong className="text-emerald-300">Remaining Cleared via NEFT SBI Branch Bangaon (₹1,00,000 - Successfully Processed Today, 2 Nov 2026)</strong> &rarr; <strong className="text-white">Company Agreement (New RSPD Protocol - In Progress)</strong> &rarr; <strong className="text-amber-300">Court Agreement (Will start after company agreement)</strong>.
+                                  Under the Tier 2 agreement, all operational expenditures (rent, electricity, manpower payroll, and monthly government statutory returns) are disbursed directly from Indus Limited corporate accounts. Specific company disbursement sums are managed internally by corporate treasury and are not operator-payable liabilities.
                                 </span>
                               </div>
                             </div>
 
-                            {/* Status Card */}
-                            <div className="border-b border-slate-200 pb-6 mb-2 flex flex-col gap-4">
-                              <div className="flex items-center gap-2 text-emerald-800 font-bold text-lg">
-                                <Check className="w-5 h-5 text-emerald-600" />
-                                Bid Successfully Won
-                              </div>
-                              <div className="text-sm text-emerald-800 leading-relaxed font-medium">
-                                Congratulations, <span className="font-bold text-emerald-900">Milan Biswas</span>! You have successfully won the bid. 
-                                <ul className="mt-3 space-y-2 list-disc list-inside">
-                                  <li>The agreed total amount is <span className="font-bold text-emerald-900">₹1,40,000 INR</span> (which is fully refundable after the business commences).</li>
-                                  <li>A preliminary payment of <span className="font-bold text-emerald-900">₹13,000 INR</span> has already been received and verified.</li>
-                                  <li>Profit Sharing: The company will take <span className="font-bold text-emerald-900">30%</span>, and the owner will receive <span className="font-bold text-emerald-900">70%</span>.</li>
-                                </ul>
-                              </div>
-                            </div>
-
-                            {/* Refund Status Card */}
-                            <div className="border-b border-slate-200 pb-6 mb-2 flex flex-col gap-3">
-                              <h4 className="text-xs font-bold text-slate-600 border-b border-slate-200/60 pb-2">Refund Status Tracker</h4>
-                              <div className="flex flex-col gap-3 mt-1">
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                  <span className="text-sm font-semibold text-slate-700">Agreement Amount (₹1,40,000)</span>
-                                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-600 text-xs font-semibold shadow-sm w-max">
-                                    <Clock className="w-3.5 h-3.5" />
-                                    Not started
-                                  </div>
-                                </div>
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                  <span className="text-sm font-semibold text-slate-700">Bidding Amount (₹13,000)</span>
-                                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-600 text-xs font-semibold shadow-sm w-max">
-                                    <Clock className="w-3.5 h-3.5" />
-                                    Not started
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Government Court Agreement Processing */}
-                            {!paymentSuccessId && (
-                              <div className="pb-6 mb-2 flex flex-col gap-5">
-                                <div className="flex flex-col gap-1">
-                                  <h4 className="text-base font-bold text-slate-800">Government Court Agreement Processing</h4>
-                                  <p className="text-sm text-slate-500 leading-relaxed">
-                                    To proceed, you must complete the government court procedures. Please select how you wish to process the agreement. The selected option will become active upon payment.
-                                  </p>
-                                  <div className="bg-amber-50 border border-amber-300 p-3.5 rounded-xl flex items-start gap-3 mt-2 shadow-2xs">
-                                    <Clock className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-                                    <div className="flex flex-col gap-1">
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <span className="text-[10px] font-black uppercase tracking-wider bg-amber-200 text-amber-900 px-2 py-0.5 rounded border border-amber-300">
-                                          Court Agreement Status
-                                        </span>
-                                        <strong className="text-xs font-bold text-amber-950">
-                                          Status: Will start after the company agreement
-                                        </strong>
-                                      </div>
-                                      <p className="text-xs text-amber-900 leading-relaxed mt-0.5 font-medium">
-                                        The company is making an agreement according to the <strong>New RSPD Protocol</strong>. The court agreement will start after the company agreement is completed. (Remaining payment of ₹1,00,000 has been <strong>successfully processed today, 2 November 2026</strong> via <strong>NEFT SBI Branch Bangaon</strong>).
-                                      </p>
-                                    </div>
-                                  </div>
-
-                                  <div className="bg-blue-50 p-4 rounded-lg flex items-start gap-3 mt-2">
-                                    <Calendar className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
-                                    <div className="flex flex-col gap-1">
-                                      <p className="text-sm text-blue-800 font-medium leading-relaxed">
-                                        It will be stated here that the court proceedings begin on the 24th; therefore, making the payment on the 23rd would be best, as the payment process takes one or two days.
-                                      </p>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2">
-                                  {/* Option 1: Self */}
-                                  <label className={`relative flex flex-col p-5 cursor-pointer rounded-lg border transition-all duration-200 ${paymentOption === 'self' ? 'border-[#007a3e] bg-emerald-50/30 ring-1 ring-[#007a3e]' : 'border-slate-300 hover:border-slate-400 bg-white'}`}>
-                                    <input 
-                                      type="radio" 
-                                      name="paymentOption" 
-                                      className="sr-only" 
-                                      checked={paymentOption === 'self'}
-                                      onChange={() => setPaymentOption('self')}
-                                    />
-                                    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 mb-2">
-                                      <span className={`font-bold text-base md:text-lg ${paymentOption === 'self' ? 'text-[#007a3e]' : 'text-slate-700'}`}>Self-processing</span>
-                                      <div className="flex items-center gap-2 self-start sm:self-auto">
-                                        <span className={`font-bold text-lg md:text-xl ${paymentOption === 'self' ? 'text-[#007a3e]' : 'text-slate-900'}`}>₹9,000</span>
-                                        {paymentOption === 'self' && (
-                                          <div className="bg-[#007a3e] text-white rounded-full p-0.5 shadow-sm">
-                                            <Check className="w-4 h-4" />
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                    <p className="text-xs text-slate-500 font-medium leading-relaxed mt-1">
-                                      You will handle the court process yourself, navigating the legal procedures and required paperwork directly.
-                                    </p>
-                                    <div className="mt-3 pt-3 border-t border-slate-200/50 flex flex-col gap-1">
-                                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cost Breakdown</span>
-                                      <p className="text-[11px] text-slate-600 leading-relaxed font-medium">
-                                        Trademark (₹7,000), customs duty, stamp duty, magistrate processing (₹2,000), application fee (waived by the company).
-                                      </p>
-                                    </div>
-                                  </label>
-
-                                  {/* Option 2: Outsource */}
-                                  <label className={`relative flex flex-col p-5 cursor-pointer rounded-lg border transition-all duration-200 ${paymentOption === 'outsource' ? 'border-[#007a3e] bg-emerald-50/30 ring-1 ring-[#007a3e]' : 'border-slate-300 hover:border-slate-400 bg-white'}`}>
-                                    <input 
-                                      type="radio" 
-                                      name="paymentOption" 
-                                      className="sr-only" 
-                                      checked={paymentOption === 'outsource'}
-                                      onChange={() => setPaymentOption('outsource')}
-                                    />
-                                    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 mb-2">
-                                      <span className={`font-bold text-base md:text-lg ${paymentOption === 'outsource' ? 'text-[#007a3e]' : 'text-slate-700'}`}>Outsourcing</span>
-                                      <div className="flex items-center gap-2 self-start sm:self-auto">
-                                        <span className={`font-bold text-lg md:text-xl ${paymentOption === 'outsource' ? 'text-[#007a3e]' : 'text-slate-900'}`}>₹11,500</span>
-                                        {paymentOption === 'outsource' && (
-                                          <div className="bg-[#007a3e] text-white rounded-full p-0.5 shadow-sm">
-                                            <Check className="w-4 h-4" />
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                    <p className="text-xs text-slate-500 font-medium leading-relaxed mt-1">
-                                      Have the process handled directly and seamlessly by government personnel on your behalf, saving you time and effort.
-                                    </p>
-                                    <div className="mt-3 pt-3 border-t border-slate-200/50 flex flex-col gap-1">
-                                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cost Breakdown</span>
-                                      <p className="text-[11px] text-slate-600 leading-relaxed font-medium">
-                                        Trademark (₹7,000), customs duty, stamp duty, magistrate processing (₹2,000), application fee (waived by the company), government processing fee (₹2,500).
-                                      </p>
-                                    </div>
-                                  </label>
-                                </div>
-
-                                <div className="mt-4 pt-5 border-t border-slate-200/50 flex flex-col sm:flex-row sm:items-end justify-between gap-6">
-                                  <div className="flex flex-col gap-1">
-                                    <div className="flex items-center gap-2 text-sm text-slate-600 font-medium">
-                                      Total amount to pay: <span className="font-bold text-2xl text-slate-900">₹{paymentOption === 'self' ? '9,000' : '11,500'}</span>
-                                    </div>
-                                    <span className="text-[10px] font-medium text-slate-400 mt-1">
-                                      * It will take 1 to 2 days for the amount to be processed.
-                                    </span>
-                                  </div>
-                                  <div className="flex flex-col gap-3 w-full sm:w-auto">
-                                    <button 
-                                      type="button"
-                                      onClick={handlePayment}
-                                      className="w-full sm:w-auto flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 hover:-translate-y-0.5 text-white px-8 py-3.5 rounded-xl font-bold transition-all shadow-lg hover:shadow-xl shadow-emerald-600/30 hover:shadow-emerald-600/50 active:scale-95 cursor-pointer"
-                                    >
-                                      <CreditCard className="w-5 h-5" />
-                                      Pay Now
-                                    </button>
-                                    <div className="flex items-center justify-center sm:justify-end gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                                      <Lock className="w-3 h-3" />
-                                      Secured by <span className="text-blue-600 font-black">Razorpay</span>
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {/* SUB-TAB 2: DETAILS (MONTHLY SPENDING BREAKDOWN) */}
-                        {paymentSubTab === 'details' && (
-                          <div className="flex flex-col gap-6 animate-in fade-in duration-300">
-                            {/* Profile & Contract Context Banner */}
-                            <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white rounded-2xl p-6 shadow-md relative overflow-hidden border border-slate-700/50">
-                              <div className="absolute right-0 top-0 bottom-0 opacity-10 pointer-events-none flex items-center pr-6">
-                                <Receipt className="w-48 h-48" />
-                              </div>
-                              <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                                <div className="flex flex-col gap-1.5 max-w-2xl">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-xs uppercase tracking-widest font-extrabold text-emerald-400 bg-emerald-950/80 px-2.5 py-1 rounded-md border border-emerald-800/60">
-                                      Monthly Operating Outflow
-                                    </span>
-                                    <span className="text-xs font-semibold text-slate-300">
-                                      Lessee / Account Holder: <strong className="text-white font-bold">Milan Biswas</strong>
-                                    </span>
-                                  </div>
-                                  <h4 className="text-lg md:text-xl font-display font-bold text-white mt-1">
-                                    Monthly Operating Expense Schedule & Obligations
-                                  </h4>
-                                  <p className="text-xs text-slate-300 leading-relaxed">
-                                    Comprehensive schedule detailing Milan Biswas's estimated recurring monthly expenditures, 19 allocated personnel, commercial utilities, and mandatory self-compliance filings under the Tier 3 Contract.
-                                  </p>
-                                </div>
-                                <div className="flex flex-col items-start md:items-end gap-1.5 bg-white/10 backdrop-blur-sm p-3.5 rounded-xl border border-white/10 shrink-0">
-                                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Active Contract Protocol</span>
-                                  <span className="text-sm font-extrabold text-white flex items-center gap-1.5">
-                                    <ShieldAlert className="w-4 h-4 text-amber-400" />
-                                    Tier 3 Protocol
-                                  </span>
-                                  <span className="text-[11px] text-slate-300">Strict Independent Management</span>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Key Financial Brackets KPI Cards */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                              {/* KPI 1: Building Rent */}
-                              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between">
-                                <div className="flex items-center justify-between text-slate-400 mb-2">
-                                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Building Rent</span>
-                                  <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
-                                    <Building2 className="w-4 h-4" />
-                                  </div>
-                                </div>
+                            {/* Scope of Company-Funded Operational Categories (NO NUMBERS / AMOUNTS) */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              {/* 1. Facility & Premises Rent */}
+                              <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col justify-between gap-3.5 hover:border-emerald-300 transition-all">
                                 <div>
-                                  <div className="flex items-baseline gap-1.5">
-                                    <span className="text-2xl font-black text-slate-900">₹85,000</span>
-                                    <span className="text-xs font-semibold text-slate-500">/ mo</span>
-                                  </div>
-                                  <div className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md w-max border border-amber-200/60">
-                                    <span>+ Property Tax Added</span>
-                                  </div>
-                                </div>
-                                <p className="text-[11px] text-slate-500 mt-2.5 border-t border-slate-100 pt-2">
-                                  Fixed commercial premises lease fee
-                                </p>
-                              </div>
-
-                              {/* KPI 2: Electric Bill */}
-                              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between">
-                                <div className="flex items-center justify-between text-slate-400 mb-2">
-                                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Electricity Bill</span>
-                                  <div className="p-2 rounded-xl bg-amber-50 text-amber-600">
-                                    <Zap className="w-4 h-4" />
-                                  </div>
-                                </div>
-                                <div>
-                                  <div className="flex items-baseline gap-1.5">
-                                    <span className="text-2xl font-black text-slate-900">₹8,000</span>
-                                    <span className="text-xs font-semibold text-slate-500">/ mo approx.</span>
-                                  </div>
-                                  <div className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md w-max border border-emerald-200/60">
-                                    <span>Commercial Power Tariff</span>
-                                  </div>
-                                </div>
-                                <p className="text-[11px] text-slate-500 mt-2.5 border-t border-slate-100 pt-2">
-                                  Refrigeration, HVAC, audio & lighting
-                                </p>
-                              </div>
-
-                              {/* KPI 3: Staff Payments */}
-                              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between">
-                                <div className="flex items-center justify-between text-slate-400 mb-2">
-                                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Total Staff Payroll</span>
-                                  <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
-                                    <Users className="w-4 h-4" />
-                                  </div>
-                                </div>
-                                <div>
-                                  <div className="flex items-baseline gap-1">
-                                    <span className="text-xl sm:text-2xl font-black text-slate-900">₹5,10,000</span>
-                                    <span className="text-xs font-semibold text-slate-500">/ mo</span>
-                                  </div>
-                                  <div className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md w-max border border-indigo-200/60">
-                                    <span>19 Personnel (Can be more or less)</span>
-                                  </div>
-                                </div>
-                                <p className="text-[11px] text-slate-500 mt-2.5 border-t border-slate-100 pt-2">
-                                  15 Bar/Rest. + 4 Security (Excl. CA)
-                                </p>
-                              </div>
-
-                              {/* KPI 4: Estimated Baseline Total */}
-                              <div className="bg-emerald-50/60 p-5 rounded-2xl border border-emerald-200/80 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between">
-                                <div className="flex items-center justify-between text-slate-400 mb-2">
-                                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">Est. Total Monthly</span>
-                                  <div className="p-2 rounded-xl bg-[#007a3e] text-white shadow-xs">
-                                    <Calculator className="w-4 h-4" />
-                                  </div>
-                                </div>
-                                <div>
-                                  <div className="flex items-baseline gap-1">
-                                    <span className="text-lg sm:text-xl md:text-2xl font-black text-emerald-950">₹6,90,000 – ₹7,33,000</span>
-                                  </div>
-                                  <div className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-md w-max border border-emerald-300">
-                                    <span>₹6,90,000 to ₹7,33,000</span>
-                                  </div>
-                                </div>
-                                <p className="text-[11px] text-emerald-800/80 mt-2.5 border-t border-emerald-200 pt-2">
-                                  * Note: Amount can be more or less
-                                </p>
-                              </div>
-                            </div>
-
-                            {/* BRACKET 1: STAFFING ALLOCATION */}
-                            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs flex flex-col gap-5">
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                                <div className="flex items-center gap-3">
-                                  <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
-                                    <Users className="w-5 h-5" />
-                                  </div>
-                                  <div>
-                                    <h4 className="text-base font-bold text-slate-900">
-                                      Bracket 1: Staffing Structure & Manpower Allocation
-                                    </h4>
-                                    <p className="text-xs text-slate-500">
-                                      19 Total personnel across bar, restaurant dining, kitchen, counter, and perimeter security.
-                                    </p>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="px-3 py-1 bg-indigo-50 text-indigo-700 rounded-lg text-xs font-bold border border-indigo-100">
-                                    19 Total Staff
-                                  </span>
-                                  <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-bold border border-emerald-100">
-                                    Payroll: ~₹5,10,000 / mo (Can be more or less)
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* Staff Breakdown Cards */}
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                {/* Bar & Restaurant (15 Staff) */}
-                                <div className="border border-slate-200 rounded-xl p-5 bg-slate-50/50 flex flex-col gap-4">
-                                  <div className="flex items-center justify-between border-b border-slate-200/60 pb-3">
+                                  <div className="flex items-center justify-between mb-2">
                                     <div className="flex items-center gap-2">
-                                      <Wine className="w-4 h-4 text-purple-600" />
-                                      <h5 className="text-sm font-bold text-slate-900">Bar & Restaurant Personnel</h5>
+                                      <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
+                                        <Building2 className="w-4 h-4" />
+                                      </div>
+                                      <h5 className="text-sm font-bold text-slate-900">Commercial Premises & Building Rent</h5>
                                     </div>
-                                    <span className="px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 text-xs font-extrabold">
-                                      15 Staff Total
+                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                      Company Paid
                                     </span>
                                   </div>
+                                  <p className="text-xs text-slate-600 leading-relaxed">
+                                    Physical commercial facility rental and all municipal property taxes are settled directly with the premises owner and civic authorities by Indus Limited.
+                                  </p>
+                                </div>
+                                <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                                  <span className="text-slate-500 font-medium">Operator Liability:</span>
+                                  <span className="font-black text-emerald-700 font-mono">₹0.00 (Nil)</span>
+                                </div>
+                              </div>
 
-                                  <div className="space-y-3">
-                                    {/* Kitchen Staff */}
-                                    <div className="bg-white p-3.5 rounded-xl border border-slate-200/70 shadow-xs flex items-start gap-3">
-                                      <div className="p-2 rounded-lg bg-orange-50 text-orange-600 shrink-0 mt-0.5">
-                                        <Utensils className="w-4 h-4" />
+                              {/* 2. Electricity & Utilities */}
+                              <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col justify-between gap-3.5 hover:border-emerald-300 transition-all">
+                                <div>
+                                  <div className="flex items-center justify-between mb-2">
+                                    <div className="flex items-center gap-2">
+                                      <div className="p-2 rounded-xl bg-amber-50 text-amber-600">
+                                        <Zap className="w-4 h-4" />
                                       </div>
-                                      <div className="flex-grow">
-                                        <div className="flex items-center justify-between">
-                                          <span className="text-sm font-bold text-slate-800">Kitchen Operations</span>
-                                          <span className="px-2 py-0.5 bg-orange-50 text-orange-700 rounded text-xs font-black">
-                                            5 Staff
-                                          </span>
-                                        </div>
-                                        <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                                          Chefs, cook brigade, raw food prep, station supervisors, and culinary hygiene maintenance.
-                                        </p>
-                                      </div>
+                                      <h5 className="text-sm font-bold text-slate-900">Commercial Electricity & Power Utilities</h5>
                                     </div>
+                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                      Company Paid
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-slate-600 leading-relaxed">
+                                    Power grid consumption, refrigeration, HVAC, sound, and lighting utility accounts are directly settled through Indus Limited corporate commercial accounts.
+                                  </p>
+                                </div>
+                                <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                                  <span className="text-slate-500 font-medium">Operator Liability:</span>
+                                  <span className="font-black text-emerald-700 font-mono">₹0.00 (Nil)</span>
+                                </div>
+                              </div>
 
-                                    {/* Counter / Cocktail Staff */}
-                                    <div className="bg-white p-3.5 rounded-xl border border-slate-200/70 shadow-xs flex items-start gap-3">
-                                      <div className="p-2 rounded-lg bg-indigo-50 text-indigo-600 shrink-0 mt-0.5">
-                                        <Wine className="w-4 h-4" />
-                                      </div>
-                                      <div className="flex-grow">
-                                        <div className="flex items-center justify-between">
-                                          <span className="text-sm font-bold text-slate-800">Counter or Cocktail Operations</span>
-                                          <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded text-xs font-black">
-                                            5 Staff
-                                          </span>
-                                        </div>
-                                        <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                                          Skilled mixologists, cocktail preparers, bar counter attendants, and counter billing/inventory stewards.
-                                        </p>
-                                      </div>
-                                    </div>
-
-                                    {/* Water & Service Staff */}
-                                    <div className="bg-white p-3.5 rounded-xl border border-slate-200/70 shadow-xs flex items-start gap-3">
-                                      <div className="p-2 rounded-lg bg-blue-50 text-blue-600 shrink-0 mt-0.5">
+                              {/* 3. Staff & Manpower Payroll */}
+                              <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col justify-between gap-3.5 hover:border-emerald-300 transition-all">
+                                <div>
+                                  <div className="flex items-center justify-between mb-2">
+                                    <div className="flex items-center gap-2">
+                                      <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
                                         <Users className="w-4 h-4" />
                                       </div>
-                                      <div className="flex-grow">
-                                        <div className="flex items-center justify-between">
-                                          <span className="text-sm font-bold text-slate-800">Water & Service Staff</span>
-                                          <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-xs font-black">
-                                            5 Staff
-                                          </span>
-                                        </div>
-                                        <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                                          Dedicated water attendants, table hospitality stewards, food runners, and dining area service staff.
-                                        </p>
-                                      </div>
+                                      <h5 className="text-sm font-bold text-slate-900">Staffing & Manpower Payroll</h5>
                                     </div>
+                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                      Company Paid
+                                    </span>
                                   </div>
+                                  <p className="text-xs text-slate-600 leading-relaxed">
+                                    All venue personnel across kitchen operations, counter & cocktail service, table stewards, and perimeter/parking security are managed on corporate payroll.
+                                  </p>
                                 </div>
-
-                                {/* Security & Ground (4 Staff) */}
-                                <div className="border border-slate-200 rounded-xl p-5 bg-slate-50/50 flex flex-col justify-between gap-4">
-                                  <div className="flex flex-col gap-4">
-                                    <div className="flex items-center justify-between border-b border-slate-200/60 pb-3">
-                                      <div className="flex items-center gap-2">
-                                        <Car className="w-4 h-4 text-emerald-600" />
-                                        <h5 className="text-sm font-bold text-slate-900">Security & Facility Operations</h5>
-                                      </div>
-                                      <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-xs font-extrabold">
-                                        4 People
-                                      </span>
-                                    </div>
-
-                                    <div className="bg-white p-4 rounded-xl border border-slate-200/70 shadow-xs flex items-start gap-3">
-                                      <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600 shrink-0 mt-0.5">
-                                        <ShieldCheck className="w-5 h-5" />
-                                      </div>
-                                      <div className="flex-grow">
-                                        <div className="flex items-center justify-between">
-                                          <span className="text-sm font-bold text-slate-800">Security with Parking & Ground</span>
-                                          <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded text-xs font-black">
-                                            4 People
-                                          </span>
-                                        </div>
-                                        <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                                          Venue security guards, customer parking coordination, vehicular gate monitoring, and open ground supervision.
-                                        </p>
-                                        <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-slate-600 font-medium">
-                                          <div className="flex items-center gap-1.5 bg-slate-50 p-2 rounded-lg border border-slate-100">
-                                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                            <span>Parking Organization</span>
-                                          </div>
-                                          <div className="flex items-center gap-1.5 bg-slate-50 p-2 rounded-lg border border-slate-100">
-                                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                            <span>Ground & Gate Safety</span>
-                                          </div>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  {/* Payroll Notice Box */}
-                                  <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200/70 flex items-start gap-2.5">
-                                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                                    <div className="text-xs text-amber-900 leading-relaxed font-medium">
-                                      <strong className="font-bold">Payroll Terms:</strong> All staff payments will be approximately <span className="font-bold text-amber-950">₹5,10,000 per month</span> (it is specifically noted that <span className="font-bold text-amber-950 underline decoration-amber-400">it can be more or less</span> depending on operational shifts and overtime). This allocation covers the 19 on-site personnel and strictly <span className="font-bold text-rose-700">does not include</span> Chartered Accountant (CA) charges.
-                                    </div>
-                                  </div>
+                                <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                                  <span className="text-slate-500 font-medium">Operator Liability:</span>
+                                  <span className="font-black text-emerald-700 font-mono">₹0.00 (Nil)</span>
                                 </div>
                               </div>
-                            </div>
 
-                            {/* BRACKET 2: FIXED PREMISES & UTILITIES */}
-                            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs flex flex-col gap-5">
-                              <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-                                <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600">
-                                  <Building2 className="w-5 h-5" />
-                                </div>
+                              {/* 4. Government Statutory Returns & Taxes */}
+                              <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col justify-between gap-3.5 hover:border-emerald-300 transition-all">
                                 <div>
-                                  <h4 className="text-base font-bold text-slate-900">
-                                    Bracket 2: Fixed Premises Rent & Utilities Commitment
-                                  </h4>
-                                  <p className="text-xs text-slate-500">
-                                    Physical commercial facility rental and electrical power consumption.
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                {/* Rent Card */}
-                                <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/40 flex flex-col justify-between gap-3">
-                                  <div className="flex items-start justify-between">
-                                    <div>
-                                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Fixed Lease</span>
-                                      <h5 className="text-base font-bold text-slate-900 mt-0.5">Building Rent Commitment</h5>
-                                    </div>
-                                    <span className="text-xl font-black text-slate-900">₹85,000 <span className="text-xs font-semibold text-slate-500">/ mo</span></span>
-                                  </div>
-                                  <div className="p-3 bg-white rounded-lg border border-slate-200/70 text-xs text-slate-600 flex items-center justify-between">
-                                    <span className="font-medium">Mandatory Municipal Add-on:</span>
-                                    <span className="font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-md border border-amber-200">
-                                      + Property Tax Added
-                                    </span>
-                                  </div>
-                                  <p className="text-xs text-slate-500 leading-relaxed">
-                                    The building rent is established at ₹85,000 per month. Applicable local municipal property tax will be added directly to this amount as per official government civic rates.
-                                  </p>
-                                </div>
-
-                                {/* Electricity Card */}
-                                <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/40 flex flex-col justify-between gap-3">
-                                  <div className="flex items-start justify-between">
-                                    <div>
-                                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Operational Utility</span>
-                                      <h5 className="text-base font-bold text-slate-900 mt-0.5">Commercial Electric Bill</h5>
-                                    </div>
-                                    <span className="text-xl font-black text-slate-900">₹8,000 <span className="text-xs font-semibold text-slate-500">/ mo</span></span>
-                                  </div>
-                                  <div className="p-3 bg-white rounded-lg border border-slate-200/70 text-xs text-slate-600 flex items-center justify-between">
-                                    <span className="font-medium">Power Grid Connection:</span>
-                                    <span className="font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-                                      Commercial Metred
-                                    </span>
-                                  </div>
-                                  <p className="text-xs text-slate-500 leading-relaxed">
-                                    Monthly electricity consumption estimated at ₹8,000 covers continuous power supply for bar refrigeration, cooling compressors, kitchen exhausts, interior lighting, and music audio gear.
-                                  </p>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* BRACKET 3: GOVERNMENT MONTHLY FILE RETURNS (MILAN BISWAS RESPONSIBILITY) */}
-                            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs flex flex-col gap-5">
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                                <div className="flex items-center gap-3">
-                                  <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600">
-                                    <FileSpreadsheet className="w-5 h-5" />
-                                  </div>
-                                  <div>
-                                    <h4 className="text-base font-bold text-slate-900">
-                                      Bracket 3: Government Monthly File Returns & Compliance
-                                    </h4>
-                                    <p className="text-xs text-slate-500">
-                                      Milan Biswas will have to do all government monthly file returns himself.
-                                    </p>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="px-3 py-1 bg-amber-100/70 text-amber-900 rounded-lg text-xs font-bold border border-amber-200/70 w-max">
-                                    Sole Lessee Responsibility
-                                  </span>
-                                  <span className="px-3 py-1 bg-emerald-50 text-emerald-800 rounded-lg text-xs font-extrabold border border-emerald-200 shadow-2xs">
-                                    Govt. Dues: ₹1,40,000 – ₹1,65,000
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* Government Amount & Non-Spendable Allocation Box */}
-                              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                <div className="md:col-span-1 bg-gradient-to-br from-amber-50 via-amber-50/50 to-orange-50/40 p-4 rounded-xl border border-amber-200/80 flex flex-col justify-between gap-2 shadow-2xs">
-                                  <div>
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">Govt. Monthly Amount</span>
-                                    <h5 className="text-xl font-black text-slate-900 mt-1">
-                                      ₹1,40,000 – ₹1,65,000
-                                    </h5>
-                                    <span className="text-[11px] font-semibold text-amber-900">Direct Government Filings & Taxes</span>
-                                  </div>
-                                  <p className="text-[11px] text-slate-600 mt-1 leading-snug">
-                                    Statutory GST, ITR, municipal PT, MNOP, and revenue filings payable directly to government departments.
-                                  </p>
-                                </div>
-
-                                <div className="md:col-span-2 bg-rose-50/60 p-4 rounded-xl border border-rose-200/80 flex flex-col justify-between gap-2">
-                                  <div className="flex items-center gap-2 text-rose-900 font-bold text-xs uppercase tracking-wider">
-                                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                                    <span>Important Statutory Treasury Note</span>
-                                  </div>
-                                  <p className="text-xs text-rose-950 font-bold leading-relaxed">
-                                    Note: This amount that will go to the government (₹1,40,000 to ₹1,65,000) will not be spent in any way.
-                                  </p>
-                                  <div className="text-[11px] text-slate-600 font-medium">
-                                    <strong className="text-slate-800">Mandatory Filing Directive:</strong> Milan Biswas will have to do all the government monthly file returns himself. The company will not prepare, review, or submit these documents.
-                                  </div>
-                                </div>
-                              </div>
-
-                              {/* Government Files Grid */}
-                              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                                {[
-                                  { name: 'MNOP File', desc: 'Municipal Notification & Operations Return', code: 'MNOP-MTH' },
-                                  { name: 'PPOP GST File', desc: 'Principal Place of Business GST Return', code: 'GST-PPOP' },
-                                  { name: 'ITC File in GST', desc: 'Input Tax Credit Reconciliation & Reversal Return', code: 'GST-ITC' },
-                                  { name: 'ITR File', desc: 'Income Tax Return & Corporate Advance Tax', code: 'ITR-DIR' },
-                                  { name: 'RSS File', desc: 'Regulatory Statutory Submissions File', code: 'RSS-STAT' },
-                                  { name: 'PT File', desc: 'Professional Tax Monthly State Filing', code: 'PT-REV' },
-                                  { name: 'Revenew 3r File', desc: 'Revenue 3R Audit & Commercial Ledger Return', code: 'REV-3R' },
-                                  { name: 'All Other Files', desc: 'Excise, Trade, Food Safety & Local Cess Files', code: 'MISC-ALL' },
-                                ].map((item, idx) => (
-                                  <div key={idx} className="bg-slate-50/70 hover:bg-white p-3.5 rounded-xl border border-slate-200/70 transition-all shadow-xs flex flex-col justify-between">
-                                    <div>
-                                      <div className="flex items-center justify-between mb-1.5">
-                                        <span className="text-xs font-extrabold text-slate-900">{item.name}</span>
-                                        <span className="text-[10px] font-bold font-mono px-1.5 py-0.5 bg-slate-200/70 text-slate-700 rounded">
-                                          {item.code}
-                                        </span>
+                                  <div className="flex items-center justify-between mb-2">
+                                    <div className="flex items-center gap-2">
+                                      <div className="p-2 rounded-xl bg-emerald-50 text-emerald-700">
+                                        <FileSpreadsheet className="w-4 h-4" />
                                       </div>
-                                      <p className="text-[11px] text-slate-500 leading-snug">
-                                        {item.desc}
-                                      </p>
+                                      <h5 className="text-sm font-bold text-slate-900">Government Returns & Tax Filings</h5>
                                     </div>
-                                    <div className="mt-2.5 pt-2 border-t border-slate-200/50 flex items-center gap-1.5 text-[10px] font-bold text-amber-800">
-                                      <UserCheck className="w-3 h-3 text-amber-600" />
-                                      <span>Milan Biswas Must File</span>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-
-                            {/* BRACKET 4: CA EXCLUSION & 3-TIER CONTRACT EXPLANATION */}
-                            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs flex flex-col gap-5">
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                                <div className="flex items-center gap-3">
-                                  <div className="p-2.5 rounded-xl bg-rose-50 text-rose-600">
-                                    <ShieldAlert className="w-5 h-5" />
-                                  </div>
-                                  <div>
-                                    <h4 className="text-base font-bold text-slate-900">
-                                      Bracket 4: CA Policy & Contract Tier Protocol
-                                    </h4>
-                                    <p className="text-xs text-slate-500">
-                                      Why Chartered Accountant (CA) is NOT provided by the company.
-                                    </p>
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  disabled
-                                  title="Action disabled: Contract has been cancelled"
-                                  className="px-4 py-2 rounded-xl bg-slate-200 text-slate-400 font-bold text-xs opacity-50 cursor-not-allowed pointer-events-none flex items-center gap-2 self-start sm:self-auto"
-                                >
-                                  <Lock className="w-4 h-4" />
-                                  <span>Upgrade Disabled (Cancelled)</span>
-                                </button>
-                              </div>
-
-                              {/* Policy Notice Box */}
-                              <div className="bg-rose-50/50 rounded-xl p-4 border border-rose-200/80 text-xs text-rose-950 leading-relaxed">
-                                <div className="flex items-center gap-2 font-bold text-rose-900 text-sm mb-1">
-                                  <AlertTriangle className="w-4 h-4 text-rose-600" />
-                                  <span>CA Exclusion Policy</span>
-                                </div>
-                                <p className="leading-relaxed">
-                                  CA will not be given by the company for doing all these things. The company operates across three contractual tiers. Under the terms of the tier you have entered, accounting and CA services are excluded.
-                                </p>
-                              </div>
-
-                              {/* 3 Tiers Comparison Layout */}
-                              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                {/* Tier 1 */}
-                                <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/40 flex flex-col justify-between opacity-90 hover:opacity-100 hover:border-blue-300 transition-all">
-                                  <div>
-                                    <div className="flex items-center justify-between mb-3">
-                                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Tier 1</span>
-                                      <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-extrabold uppercase">
-                                        PRSPD Protocol
-                                      </span>
-                                    </div>
-                                    <div className="mb-2">
-                                      <span className="text-2xl font-black text-slate-900">₹3,00,000</span>
-                                      <span className="text-[11px] text-slate-500 font-medium ml-1.5">contract price</span>
-                                    </div>
-                                    <h5 className="font-bold text-slate-900 text-sm mb-1.5">Full Company Facilities</h5>
-                                    <div className="flex flex-wrap gap-1.5 mb-2.5">
-                                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold">
-                                        5–20 Yrs Tenure (Extendable)
-                                      </span>
-                                      <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
-                                        Ex-Service Included
-                                      </span>
-                                    </div>
-                                    <p className="text-xs text-slate-600 leading-relaxed">
-                                      All kinds of facilities will be given from the company — according to the <strong className="text-slate-800">PRSPD protocol</strong>. Includes full corporate CA, Ex-Service support, and complete legal backing.
-                                    </p>
-                                  </div>
-                                  <div className="mt-4 pt-3 border-t border-slate-200/60 flex items-center justify-between gap-2">
-                                    <span className="text-[11px] font-semibold text-slate-500">
-                                      Full Corporate CA Suite
+                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                      Company Paid
                                     </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => openTierRequestModal('tier1')}
-                                      className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 active:scale-95 shadow-sm"
-                                    >
-                                      <ArrowUpRight className="w-3.5 h-3.5" />
-                                      <span>Upgrade Tier</span>
-                                    </button>
                                   </div>
+                                  <p className="text-xs text-slate-600 leading-relaxed">
+                                    Statutory monthly tax filings (MNOP, PPOP GST, ITC, ITR, and Professional Tax) are prepared, submitted, and disbursed directly by corporate Chartered Accountants.
+                                  </p>
                                 </div>
-
-                                {/* Tier 2 */}
-                                <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/40 flex flex-col justify-between opacity-90 hover:opacity-100 hover:border-purple-300 transition-all">
-                                  <div>
-                                    <div className="flex items-center justify-between mb-3">
-                                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Tier 2</span>
-                                      <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-extrabold uppercase">
-                                        RSPD Protocol
-                                      </span>
-                                    </div>
-                                    <div className="mb-2">
-                                      <span className="text-2xl font-black text-slate-900">₹2,70,000</span>
-                                      <span className="text-[11px] text-slate-500 font-medium ml-1.5">contract price</span>
-                                    </div>
-                                    <h5 className="font-bold text-slate-900 text-sm mb-1.5">Convenience-Based Contract</h5>
-                                    <div className="flex flex-wrap gap-1.5 mb-2.5">
-                                      <span className="px-2 py-0.5 rounded-md bg-purple-50 border border-purple-200 text-purple-800 text-[10px] font-bold">
-                                        5 to 10 Yrs Tenure
-                                      </span>
-                                      <span className="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">
-                                        Ex-Service Excluded
-                                      </span>
-                                    </div>
-                                    <p className="text-xs text-slate-600 leading-relaxed">
-                                      The user is given a contract according to his/her convenience — according to the <strong className="text-slate-800">RSPD protocol</strong>. Selected facilities are offered flexibly as agreed between parties.
-                                    </p>
-                                  </div>
-                                  <div className="mt-4 pt-3 border-t border-slate-200/60 flex items-center justify-between gap-2">
-                                    <span className="text-[11px] font-semibold text-slate-500">
-                                      Flexible Protocol
-                                    </span>
-                                    {tierInstallmentStage === 'fully_paid' ? (
-                                      <span className="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-800 text-[11px] font-bold flex items-center gap-1 border border-emerald-300">
-                                        <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                        <span>Active (Fully Paid)</span>
-                                      </span>
-                                    ) : tierInstallmentStage === 'advance_paid' ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setTierInstallmentChoice('remaining');
-                                          setShowTierPaymentModal(true);
-                                        }}
-                                        className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-sm"
-                                      >
-                                        <CreditCard className="w-3.5 h-3.5" />
-                                        <span>Pay Rem. ₹1,00,000</span>
-                                      </button>
-                                    ) : tierUpgradeReviewStatus === 'approved' ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setTierInstallmentChoice('advance');
-                                          setShowTierPaymentModal(true);
-                                        }}
-                                        className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-sm"
-                                      >
-                                        <Zap className="w-3.5 h-3.5 text-amber-300" />
-                                        <span>Pay Advance ₹17,000</span>
-                                      </button>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => openTierRequestModal('tier2')}
-                                        className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 active:scale-95 shadow-sm"
-                                      >
-                                        <ArrowUpRight className="w-3.5 h-3.5" />
-                                        <span>Upgrade Tier</span>
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-
-                                {/* Tier 3 (ACTIVE) */}
-                                <div className="p-5 rounded-xl border-2 border-emerald-600 bg-emerald-50/30 flex flex-col justify-between relative shadow-sm">
-                                  <div className="absolute -top-3 right-4 px-2.5 py-0.5 bg-[#007a3e] text-white text-[10px] font-extrabold rounded-full uppercase tracking-wider shadow-xs">
-                                    Your Active Contract
-                                  </div>
-                                  <div>
-                                    <div className="flex items-center justify-between mb-3">
-                                      <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">Tier 3</span>
-                                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-extrabold uppercase border border-amber-300">
-                                        Strict Contract
-                                      </span>
-                                    </div>
-                                    <div className="mb-2">
-                                      <span className="text-2xl font-black text-emerald-950">₹1,40,000</span>
-                                      <span className="text-[11px] text-emerald-800 font-medium ml-1.5">contract price</span>
-                                    </div>
-                                    <h5 className="font-bold text-slate-900 text-sm mb-1.5">Self-Managed Operations</h5>
-                                    <div className="flex flex-wrap gap-1.5 mb-2.5">
-                                      <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-[10px] font-bold">
-                                        Extension Not Available
-                                      </span>
-                                      <span className="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">
-                                        Ex-Service Excluded
-                                      </span>
-                                    </div>
-                                    <p className="text-xs text-slate-700 leading-relaxed font-medium">
-                                      Very few facilities are given, due to which the user has to manage everything himself — profit, loss, everything. The company's contract is made very strictly, and the company is excluded from the facilities.
-                                    </p>
-                                  </div>
-                                  <div className="mt-4 pt-3 border-t border-emerald-200/80 flex items-center justify-between gap-2">
-                                    <div className="p-2 rounded-lg bg-emerald-100/70 text-emerald-900 text-[11px] font-bold leading-snug">
-                                      Active Contract
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => navigateTo('payments', 'upgrade')}
-                                      className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 active:scale-95 shadow-sm"
-                                    >
-                                      <span>Upgrade Page</span>
-                                      <ArrowUpRight className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
+                                <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                                  <span className="text-slate-500 font-medium">Operator Liability:</span>
+                                  <span className="font-black text-emerald-700 font-mono">₹0.00 (Nil)</span>
                                 </div>
                               </div>
-
-                              {/* Upgrade Prompt Banner */}
-                              <div className="p-4 rounded-xl bg-gradient-to-r from-indigo-50 via-blue-50 to-emerald-50 border border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div className="flex items-center gap-3">
-                                  <div className="p-2 rounded-lg bg-indigo-600 text-white shrink-0">
-                                    <Sparkles className="w-4 h-4" />
-                                  </div>
-                                  <div className="text-xs text-slate-700">
-                                    <span className="font-bold text-slate-900 block">Want company CA allocation and corporate filing support?</span>
-                                    <span>Compare all 3 contract tiers in detail on our dedicated upgrade page. Requesting an upgrade requires <strong>3 to 7 days for administrative review</strong>.</span>
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => navigateTo('payments', 'upgrade')}
-                                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 shrink-0 shadow-sm active:scale-95"
-                                >
-                                  <span>View Detailed Comparison</span>
-                                  <ChevronRight className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* BRACKET 5: CONSOLIDATED MONTHLY EXPENDITURE BREAKDOWN TABLE */}
-                            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs flex flex-col gap-4">
-                              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                                <div className="flex items-center gap-2">
-                                  <Receipt className="w-4 h-4 text-slate-600" />
-                                  <h4 className="text-sm font-bold text-slate-900">Consolidated Monthly Outflow Summary</h4>
-                                </div>
-                                <span className="text-xs text-slate-500 font-medium">All figures in INR (₹)</span>
-                              </div>
-
-                              <div className="overflow-x-auto">
-                                <table className="w-full text-left text-xs">
-                                  <thead>
-                                    <tr className="border-b border-slate-200 text-slate-400 font-bold uppercase tracking-wider text-[10px]">
-                                      <th className="py-2.5 px-3">Item / Description</th>
-                                      <th className="py-2.5 px-3">Headcount / Scope</th>
-                                      <th className="py-2.5 px-3">Classification</th>
-                                      <th className="py-2.5 px-3">Filing / CA Scope</th>
-                                      <th className="py-2.5 px-3 text-right">Approx. Monthly Outflow</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
-                                    <tr>
-                                      <td className="py-3 px-3 font-bold text-slate-900">Building Rent</td>
-                                      <td className="py-3 px-3">Commercial Bar & Restaurant Premises</td>
-                                      <td className="py-3 px-3"><span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-[11px] font-bold">Fixed Rent</span></td>
-                                      <td className="py-3 px-3 text-amber-700 font-semibold">+ Property Tax added</td>
-                                      <td className="py-3 px-3 text-right font-black text-slate-900">₹85,000</td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3 px-3 font-bold text-slate-900">Electric Bill</td>
-                                      <td className="py-3 px-3">Power supply, chillers, sound, lights</td>
-                                      <td className="py-3 px-3"><span className="px-2 py-0.5 bg-amber-50 text-amber-700 rounded text-[11px] font-bold">Utility</span></td>
-                                      <td className="py-3 px-3 text-slate-500">Commercial meter bill</td>
-                                      <td className="py-3 px-3 text-right font-black text-slate-900">₹8,000</td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3 px-3 font-bold text-slate-900">Bar & Restaurant Staff</td>
-                                      <td className="py-3 px-3">5 Kitchen + 5 Counter/Cocktail + 5 Water Staff</td>
-                                      <td className="py-3 px-3"><span className="px-2 py-0.5 bg-purple-50 text-purple-700 rounded text-[11px] font-bold">15 Staff</span></td>
-                                      <td className="py-3 px-3 text-rose-600 font-semibold">Excludes CA charges</td>
-                                      <td className="py-3 px-3 text-right font-bold text-slate-800" rowSpan={2}>
-                                        <div className="flex flex-col items-end">
-                                          <span className="font-black text-slate-900 text-sm">₹5,10,000</span>
-                                          <span className="text-[10px] text-amber-800 font-semibold">(Can be more or less)</span>
-                                          <span className="text-[10px] text-slate-400 font-normal">Combined 19 staff</span>
-                                        </div>
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3 px-3 font-bold text-slate-900">Security & Ground Staff</td>
-                                      <td className="py-3 px-3">Parking and ground security</td>
-                                      <td className="py-3 px-3"><span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded text-[11px] font-bold">4 People</span></td>
-                                      <td className="py-3 px-3 text-slate-500">Premises protection</td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3 px-3 font-bold text-slate-900">Statutory Monthly Returns</td>
-                                      <td className="py-3 px-3">MNOP, PPOP GST, ITR, RSS, PT, Revenue 3R, etc.</td>
-                                      <td className="py-3 px-3"><span className="px-2 py-0.5 bg-rose-50 text-rose-700 rounded text-[11px] font-bold">Government Dues</span></td>
-                                      <td className="py-3 px-3 text-rose-700 font-bold">
-                                        <div>No Company CA (Self-Managed)</div>
-                                        <div className="text-[10px] text-amber-800 font-semibold mt-0.5">Will not be spent in any way</div>
-                                      </td>
-                                      <td className="py-3 px-3 text-right font-bold text-slate-900">
-                                        <div className="flex flex-col items-end">
-                                          <span className="font-black text-slate-900 text-sm">₹1,40,000 – ₹1,65,000</span>
-                                          <span className="text-[10px] text-emerald-800 font-semibold">(Direct to Government)</span>
-                                        </div>
-                                      </td>
-                                    </tr>
-                                  </tbody>
-                                  <tfoot>
-                                    <tr className="bg-slate-50/80 font-bold border-t-2 border-slate-200">
-                                      <td colSpan={4} className="py-3.5 px-3 text-slate-900 text-sm">
-                                        Total Baseline Monthly Expenditure Commitment
-                                      </td>
-                                      <td className="py-3.5 px-3 text-right font-black text-emerald-700 text-sm md:text-base">
-                                        ₹6,90,000 – ₹7,33,000*
-                                      </td>
-                                    </tr>
-                                  </tfoot>
-                                </table>
-                              </div>
-                              <p className="text-[11px] text-slate-500 italic">
-                                * Note: Total monthly amount will be from <strong className="text-slate-800 font-bold">₹6,90,000 to ₹7,33,000</strong>, and it is explicitly written that <strong className="text-slate-900 font-bold underline decoration-slate-400">it can be more or less</strong> depending on operational requirements, business activity, overtime, property tax, and utility usage. Excludes external CA charges. Milan Biswas must make all payments according to the Tier 3 contract.
-                              </p>
                             </div>
                           </div>
                         )}
@@ -3946,8 +2805,8 @@ export default function App() {
                                 </div>
                                 <div>
                                   <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 block">Active Contract</span>
-                                  <span className="text-sm font-bold text-slate-900">Tier 3 (₹1,40,000)</span>
-                                  <span className="text-[11px] text-slate-500 block">Strict Self-Managed</span>
+                                  <span className="text-sm font-bold text-slate-900">Tier 2 (₹2,70,000)</span>
+                                  <span className="text-[11px] text-slate-500 block">RSPD Protocol (Active & Paid)</span>
                                 </div>
                               </div>
 
@@ -3974,110 +2833,6 @@ export default function App() {
                               </div>
                             </div>
 
-                            {/* Submitted State Banner if active */}
-                            {tierUpgradeSubmitted && (
-                              <div className="bg-gradient-to-r from-purple-50/90 via-white to-indigo-50/80 rounded-3xl border-2 border-purple-400 p-6 sm:p-8 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6 animate-in fade-in zoom-in-95 duration-300">
-                                <div className="flex items-start gap-4">
-                                  <div className="w-14 h-14 bg-gradient-to-br from-purple-600 to-indigo-600 text-white rounded-2xl flex items-center justify-center shrink-0 shadow-md shadow-purple-600/30">
-                                    <CheckCircle2 className="w-8 h-8" />
-                                  </div>
-                                  <div>
-                                    <div className="flex items-center gap-2 flex-wrap mb-1">
-                                      <span className="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 border border-emerald-300">
-                                        <Check className="w-3 h-3 stroke-[3]" />
-                                        {tierInstallmentStage === 'fully_paid' 
-                                          ? 'Tier 2 Active (Fully Paid)' 
-                                          : tierInstallmentStage === 'advance_paid' 
-                                            ? 'Tier 2 Active (Advance Cleared)' 
-                                            : 'Review Completed & Approved'}
-                                      </span>
-                                      <span className="text-xs font-mono text-slate-500">Ref: {upgradeTrackingCode}</span>
-                                      <span className="text-xs font-mono text-slate-500">• Approved: {upgradeApprovalDate}</span>
-                                    </div>
-                                    <h4 className="text-lg font-bold text-slate-900">
-                                      {tierInstallmentStage === 'fully_paid'
-                                        ? 'Contract Upgraded to Tier 2 (RSPD Protocol) — Fully Activated'
-                                        : tierInstallmentStage === 'advance_paid'
-                                          ? 'Tier 2 Contract Activated — Remaining ₹1,00,000 (1 Lakh) Due'
-                                          : 'Tier 2 Approved — Pay Advance ₹17,000 to Activate for Milan Biswas'}
-                                    </h4>
-                                    <p className="text-xs text-slate-600 mt-1 leading-relaxed max-w-2xl">
-                                      {tierInstallmentStage === 'fully_paid' ? (
-                                        <>Both the <strong>₹17,000 advance</strong> and the <strong>₹1,00,000 remaining balance</strong> have been verified under receipts <strong>{tierAdvancePaidId}</strong> and <strong>{tierFinalPaidId}</strong> (Method: <strong>NEFT SBI Branch Bangaon</strong>, Paid: <strong>1.39 pm 30 October</strong>, <strong>Successfully Processed Today: 2 November 2026</strong>). Your RSPD Protocol agreement with 5 to 10 years validity is 100% formalized.</>
-                                      ) : tierInstallmentStage === 'advance_paid' ? (
-                                        <>Your first <strong>₹17,000 advance payment</strong> has cleared and Tier 2 is now operational. You can now settle the remaining <strong>1 Lakh (₹1,00,000)</strong> balance for complete clearance.</>
-                                      ) : (
-                                        <>Indus Limited governance committee has <strong>approved your upgrade to Tier 2 (RSPD Protocol — ₹2,70,000)</strong>. Your ₹1,40,000 baseline deposit and ₹13,000 bidding deposit are credited. Payment is divided into 2 parts: <strong>first ₹17,000 will have to be paid in advance to activate it</strong>, and then the remaining <strong>1 Lakh (₹1,00,000)</strong> will have to be paid.</>
-                                      )}
-                                    </p>
-                                    <div className="mt-3 flex items-center gap-4 text-xs font-medium text-slate-500 flex-wrap">
-                                      <span>Submitted: {upgradeSubmissionDate}</span>
-                                      <span>•</span>
-                                      <span className="text-emerald-700 font-bold">Review SLA: Approved in 3–7 Days</span>
-                                      <span>•</span>
-                                      <span>
-                                        Schedule: <strong className="font-mono text-purple-900 font-bold">₹17,000 Advance</strong> + <strong className="font-mono text-slate-800 font-bold">₹1,00,000 Rem.</strong>
-                                      </span>
-                                      </div>
-                                     {tierInstallmentStage === 'advance_due' && (
-                                       <div className="mt-2.5 p-3 rounded-2xl bg-gradient-to-r from-rose-50 via-amber-50 to-rose-50 border border-rose-300 text-xs text-rose-950 flex flex-col gap-1 shadow-2xs">
-                                         <div className="flex items-center gap-2 flex-wrap">
-                                           <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-rose-600 text-white">Payment Notice</span>
-                                           <strong className="text-rose-900 font-bold text-xs">Payment has started from today (Today's Due)</strong>
-                                           <span className="text-[10px] font-bold text-amber-900 bg-amber-100 px-1.5 py-0.2 rounded border border-amber-300">Deadline: Today 11:00 AM (Last Date)</span>
-                                         </div>
-                                         <p className="text-[11.5px] text-rose-800 font-medium">
-                                           Payment has started from today — today's due. Payment must be completed by <strong>11:00 AM today (October 24, 2026) — today is the last date</strong>.
-                                         </p>
-                                         <span className="text-[11px] font-bold text-amber-900 bg-amber-100/90 px-2 py-0.5 rounded-md w-fit border border-amber-300/80 flex items-center gap-1">
-                                           ⚠️ Note: This is the last chance, make the right decision and move forward.
-                                         </span>
-                                       </div>
-                                     )}
-                                  </div>
-                                </div>
-                                <div className="flex sm:flex-col gap-2 shrink-0">
-                                  {tierInstallmentStage === 'advance_due' ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setTierInstallmentChoice('advance');
-                                        setShowTierPaymentModal(true);
-                                      }}
-                                      className="px-5 py-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-extrabold text-xs shadow-md shadow-purple-600/30 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
-                                    >
-                                      <Zap className="w-4 h-4 text-amber-300" />
-                                      <span>Pay Advance ₹17,000 to Activate</span>
-                                    </button>
-                                  ) : tierInstallmentStage === 'advance_paid' ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setTierInstallmentChoice('remaining');
-                                        setShowTierPaymentModal(true);
-                                      }}
-                                      className="px-5 py-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-extrabold text-xs shadow-md shadow-purple-600/30 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
-                                    >
-                                      <CreditCard className="w-4 h-4" />
-                                      <span>Pay Remaining ₹1,00,000</span>
-                                    </button>
-                                  ) : (
-                                    <div className="px-4 py-2.5 rounded-xl bg-emerald-100 text-emerald-800 font-bold text-xs border border-emerald-300 flex items-center gap-1.5 justify-center">
-                                      <Check className="w-4 h-4 stroke-[3]" />
-                                      <span>Fully Paid & Active</span>
-                                    </div>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => openTierRequestModal(upgradeSubmittedTier)}
-                                    className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs border border-slate-200 transition-colors cursor-pointer"
-                                  >
-                                    View Applicant Details
-                                  </button>
-                                </div>
-                              </div>
-                            )}
-
                             {/* 3 TIERS PRICING CARDS (COMPACT & CLEAN) */}
                             <div>
                               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3.5">
@@ -4091,16 +2846,15 @@ export default function App() {
                               </div>
 
                               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
-                                {/* CARD 1: TIER 3 (ACTIVE) */}
-                                <div className="bg-white rounded-2xl border-2 border-emerald-500 shadow-sm p-4 sm:p-5 flex flex-col justify-between relative ring-2 ring-emerald-500/10">
-                                  <div className="absolute -top-3 right-4 px-2.5 py-0.5 bg-[#007a3e] text-white text-[9.5px] font-black rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                                    <span>Your Active Contract</span>
+                                {/* CARD 1: TIER 3 (BASELINE / DOWNGRADE OPTION) */}
+                                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:border-slate-300 hover:shadow-md transition-all p-4 sm:p-5 flex flex-col justify-between relative group">
+                                  <div className="absolute -top-3 right-4 px-2.5 py-0.5 bg-slate-100 text-slate-700 border border-slate-200 text-[9px] font-extrabold rounded-full uppercase tracking-wider">
+                                    Baseline Contract
                                   </div>
 
                                   <div>
                                     <div className="flex items-center justify-between mb-1">
-                                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">Tier 3</span>
+                                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">Tier 3</span>
                                       <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-extrabold uppercase border border-amber-300">
                                         Strict Contract
                                       </span>
@@ -4112,15 +2866,15 @@ export default function App() {
                                     </p>
 
                                     {/* Price Box */}
-                                    <div className="py-2 px-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80 mb-2">
+                                    <div className="py-2 px-3 rounded-xl bg-slate-50 border border-slate-200/80 mb-2">
                                       <div className="flex items-baseline justify-between gap-1">
-                                        <span className="text-2xl font-black text-emerald-950 font-mono tracking-tight">₹1,40,000</span>
-                                        <span className="text-[9.5px] uppercase font-bold text-emerald-800 bg-emerald-100/90 px-1.5 py-0.5 rounded shrink-0">
+                                        <span className="text-2xl font-black text-slate-800 font-mono tracking-tight">₹1,40,000</span>
+                                        <span className="text-[9.5px] uppercase font-bold text-slate-600 bg-slate-200/80 px-1.5 py-0.5 rounded shrink-0">
                                           Agreement Base
                                         </span>
                                       </div>
-                                      <span className="text-[10px] text-emerald-800 font-medium block mt-0.5">
-                                        Current bound agreement value
+                                      <span className="text-[10px] text-slate-500 font-medium block mt-0.5">
+                                        Baseline self-managed agreement
                                       </span>
                                     </div>
 
@@ -4172,26 +2926,31 @@ export default function App() {
                                   </div>
 
                                   <div className="mt-3 pt-1">
-                                    <div className="w-full py-2.5 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-300 font-bold text-xs text-center flex items-center justify-center gap-1.5">
-                                      <Check className="w-4 h-4 text-emerald-700 stroke-[2.5]" />
-                                      <span>Currently Active Tier (₹1,40,000)</span>
-                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => openTierRequestModal('tier3')}
+                                      className="w-full py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 hover:text-slate-900 font-bold text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-98"
+                                    >
+                                      <span>Downgrade to Tier 3 (Baseline)</span>
+                                      <ArrowDownRight className="w-3.5 h-3.5 text-slate-500" />
+                                    </button>
                                     <p className="text-[9.5px] text-center text-slate-400 mt-1.5 font-medium">
-                                      To get company CA allocation, request an upgrade to Tier 1 or 2 below.
+                                      Revert to baseline self-managed operations (No company CA)
                                     </p>
                                   </div>
                                 </div>
 
-                                {/* CARD 2: TIER 2 */}
-                                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:border-purple-300 hover:shadow-md transition-all p-4 sm:p-5 flex flex-col justify-between relative group">
-                                  <div className="absolute -top-3 right-4 px-2.5 py-0.5 bg-purple-100 text-purple-900 border border-purple-200 text-[9px] font-extrabold rounded-full uppercase tracking-wider">
-                                    Operator Convenience
+                                {/* CARD 2: TIER 2 (ACTIVE) */}
+                                <div className="bg-white rounded-2xl border-2 border-emerald-500 shadow-sm p-4 sm:p-5 flex flex-col justify-between relative ring-2 ring-emerald-500/10">
+                                  <div className="absolute -top-3 right-4 px-2.5 py-0.5 bg-[#007a3e] text-white text-[9.5px] font-black rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                                    <span>Your Active Contract</span>
                                   </div>
 
                                   <div>
                                     <div className="flex items-center justify-between mb-1">
-                                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-purple-800">Tier 2</span>
-                                      <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-[9px] font-extrabold uppercase">
+                                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">Tier 2</span>
+                                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold uppercase border border-emerald-200">
                                         RSPD Protocol
                                       </span>
                                     </div>
@@ -4202,36 +2961,36 @@ export default function App() {
                                     </p>
 
                                     {/* Price Box */}
-                                    <div className="py-2 px-3 rounded-xl bg-purple-50/70 border border-purple-200/80 mb-2">
+                                    <div className="py-2 px-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80 mb-2">
                                       <div className="flex items-baseline justify-between gap-1">
                                         <span className="text-2xl font-black text-slate-900 font-mono tracking-tight">₹2,70,000</span>
-                                        <span className="text-[9.5px] uppercase font-bold text-purple-800 bg-purple-100/90 px-1.5 py-0.5 rounded shrink-0">
-                                          Contract Tier
+                                        <span className="text-[9.5px] uppercase font-bold text-emerald-800 bg-emerald-100/90 px-1.5 py-0.5 rounded shrink-0">
+                                          Active Contract
                                         </span>
                                       </div>
-                                      <span className="text-[10px] text-purple-800 font-medium block mt-0.5">
-                                        Convenience Protocol investment
+                                      <span className="text-[10px] text-emerald-800 font-medium block mt-0.5">
+                                        Convenience Protocol (Active & Paid)
                                       </span>
                                     </div>
 
                                     {/* Tenure Pill */}
-                                    <div className="flex items-center justify-between py-1 px-2.5 rounded-lg bg-purple-50 text-[10px] font-semibold text-purple-900 mb-2.5 border border-purple-100">
+                                    <div className="flex items-center justify-between py-1 px-2.5 rounded-lg bg-emerald-50/60 text-[10px] font-semibold text-emerald-900 mb-2.5 border border-emerald-100">
                                       <span>Contract Tenure:</span>
-                                      <span className="font-bold text-purple-800">5 to 10 Years Validity</span>
+                                      <span className="font-bold text-emerald-800">5 to 10 Years Validity</span>
                                     </div>
 
                                     {/* Features List */}
                                     <div className="space-y-1.5 pb-2.5 border-b border-slate-100">
                                       <div className="flex items-start gap-2 text-[11px] text-slate-800 font-semibold leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5 stroke-[2.5]" />
+                                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
                                         <span><strong>Tenure:</strong> 5 to 10 Years Contract Validity</span>
                                       </div>
                                       <div className="flex items-start gap-2 text-[11px] text-slate-700 leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5 stroke-[2.5]" />
+                                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
                                         <span><strong>Flexible CA Advisory:</strong> On-demand corporate consultation</span>
                                       </div>
                                       <div className="flex items-start gap-2 text-[11px] text-slate-700 leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5 stroke-[2.5]" />
+                                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
                                         <span><strong>Shared Filing Overheads:</strong> Template & portal filing support</span>
                                       </div>
                                       <div className="flex items-start gap-2 text-[11px] text-rose-700 leading-snug">
@@ -4247,85 +3006,36 @@ export default function App() {
                                         <span><strong>Court Agreement Deduction:</strong> Cannot be selected in Tier 2</span>
                                       </div>
                                       <div className="flex items-start gap-2 text-[11px] text-slate-700 leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5 stroke-[2.5]" />
+                                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
                                         <span><strong>Partial Legal Shield:</strong> Shared indemnity per addendum</span>
                                       </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-purple-900 leading-snug bg-purple-50/70 p-1.5 rounded-lg border border-purple-200/70 font-semibold">
-                                        <Check className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5 stroke-[2.5]" />
+                                      <div className="flex items-start gap-2 text-[11px] text-emerald-900 leading-snug bg-emerald-50/70 p-1.5 rounded-lg border border-emerald-200/70 font-semibold">
+                                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
                                         <span><strong>Unauthorized Payments:</strong> No unauthorized payments in Tier 2</span>
                                       </div>
                                       <div className="flex items-start gap-2 text-[11px] text-slate-500 leading-snug">
                                         <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                                        <span>Review turnaround: <strong>3 to 7 Days</strong> upon request</span>
+                                        <span>Contract Status: <strong className="text-emerald-700">Active & Paid in Full</strong></span>
                                       </div>
                                     </div>
                                   </div>
 
                                   <div className="mt-3 pt-1">
-                                    {tierInstallmentStage === 'fully_paid' ? (
-                                      <div className="w-full py-2.5 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-300 font-bold text-xs text-center flex items-center justify-center gap-1.5">
-                                        <Check className="w-4 h-4 text-emerald-700 stroke-[2.5]" />
-                                        <span>Tier 2 Active (Fully Paid)</span>
-                                      </div>
-                                    ) : tierInstallmentStage === 'advance_paid' ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setTierInstallmentChoice('remaining');
-                                          setShowTierPaymentModal(true);
-                                        }}
-                                        className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-600 to-indigo-600 hover:from-amber-700 hover:to-indigo-700 text-white font-bold text-xs shadow-md shadow-amber-600/25 transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-98 whitespace-nowrap"
-                                      >
-                                        <CreditCard className="w-4 h-4 shrink-0" />
-                                        <span>Pay Remaining ₹1,00,000</span>
-                                      </button>
-                                    ) : tierUpgradeReviewStatus === 'approved' ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setTierInstallmentChoice('advance');
-                                          setShowTierPaymentModal(true);
-                                        }}
-                                        className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs shadow-md shadow-purple-600/25 transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-98 whitespace-nowrap"
-                                      >
-                                        <Zap className="w-4 h-4 text-amber-300 shrink-0" />
-                                        <span>Pay Advance ₹17,000 to Activate</span>
-                                      </button>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => openTierRequestModal('tier2')}
-                                        className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-98"
-                                      >
-                                        <span>Request Tier 2 Upgrade (₹2,70,000)</span>
-                                        <ArrowUpRight className="w-3.5 h-3.5" />
-                                      </button>
-                                    )}
-                                    {tierInstallmentStage === 'advance_due' && tierUpgradeReviewStatus === 'approved' ? (
-                                      <div className="mt-2 p-2 rounded-lg bg-rose-50 border border-rose-200 text-left text-[10px] text-rose-900 leading-snug">
-                                        <div className="font-bold text-rose-950">Notice: Payment started today (Today's Due)</div>
-                                        <div className="text-rose-800">Must be completed by <strong>11:00 AM today (24-10-2026) — today is the last date</strong>.</div>
-                                        <div className="mt-1 font-bold text-amber-900 bg-amber-100/90 px-1.5 py-0.5 rounded border border-amber-300/80">
-                                          ⚠️ Note: This is the last chance, make the right decision and move forward.
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <p className="text-[9.5px] text-center text-slate-400 mt-1.5 font-medium">
-                                        {tierInstallmentStage === 'fully_paid'
-                                          ? 'Tier 2 contract 100% formalized'
-                                          : tierInstallmentStage === 'advance_paid'
-                                            ? 'Tier 2 is active • Settle remaining 1 Lakh'
-                                            : 'Review approved • Pay ₹17,000 advance to activate'}
-                                      </p>
-                                    )}
+                                    <div className="w-full py-2.5 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-300 font-bold text-xs text-center flex items-center justify-center gap-1.5">
+                                      <Check className="w-4 h-4 text-emerald-700 stroke-[2.5]" />
+                                      <span>Currently Active Contract (Tier 2 - RSPD Protocol)</span>
+                                    </div>
+                                    <p className="text-[9.5px] text-center text-emerald-700 mt-1.5 font-medium">
+                                      Tier 2 contract 100% formalized & fully settled
+                                    </p>
                                   </div>
                                 </div>
 
-                                {/* CARD 3: TIER 1 (RECOMMENDED) */}
+                                {/* CARD 3: TIER 1 (UPGRADE OPTION) */}
                                 <div className="bg-gradient-to-b from-indigo-50/50 via-white to-blue-50/30 rounded-2xl border-2 border-indigo-600 shadow-sm p-4 sm:p-5 flex flex-col justify-between relative ring-2 ring-indigo-500/10 group">
                                   <div className="absolute -top-3 right-4 px-2.5 py-0.5 bg-gradient-to-r from-indigo-600 to-blue-600 text-white text-[9px] font-black rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1">
                                     <Sparkles className="w-3 h-3 text-amber-300" />
-                                    <span>Recommended • Full Corporate</span>
+                                    <span>Upgrade Option • Full Corporate</span>
                                   </div>
 
                                   <div>
@@ -4411,7 +3121,7 @@ export default function App() {
                                       onClick={() => openTierRequestModal('tier1')}
                                       className="w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 hover:from-indigo-700 hover:to-blue-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-98"
                                     >
-                                      <span>Request Tier 1 Upgrade (₹3,00,000)</span>
+                                      <span>Upgrade to Tier 1 (PRSPD Protocol)</span>
                                       <ArrowUpRight className="w-3.5 h-3.5" />
                                     </button>
                                     <p className="text-[9.5px] text-center text-slate-400 mt-1.5 font-medium">
@@ -4452,7 +3162,7 @@ export default function App() {
                                   <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-500/40 flex flex-col gap-2">
                                     <div className="flex items-center justify-between">
                                       <span className="text-[11px] font-black uppercase tracking-wider text-rose-300 font-mono">
-                                        Tier 3 (Current Active)
+                                        Tier 3 (Baseline / Downgrade)
                                       </span>
                                       <span className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-rose-600 text-white">
                                         Operator Liable
@@ -4467,19 +3177,19 @@ export default function App() {
                                   </div>
 
                                   {/* Tier 2 Rule */}
-                                  <div className="p-4 rounded-xl bg-purple-950/40 border border-purple-500/40 flex flex-col gap-2">
+                                  <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/40 flex flex-col gap-2">
                                     <div className="flex items-center justify-between">
-                                      <span className="text-[11px] font-black uppercase tracking-wider text-purple-300 font-mono">
-                                        Tier 2 (Convenience)
+                                      <span className="text-[11px] font-black uppercase tracking-wider text-emerald-300 font-mono">
+                                        Tier 2 (Current Active Contract)
                                       </span>
-                                      <span className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-purple-600 text-white">
-                                        Zero Unauthorized
+                                      <span className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-emerald-600 text-white">
+                                        Active & Protected
                                       </span>
                                     </div>
-                                    <span className="text-sm font-bold text-purple-200">
+                                    <span className="text-sm font-bold text-emerald-200">
                                       No unauthorized payments must be made in Tier 2
                                     </span>
-                                    <p className="text-xs text-purple-200/80 leading-relaxed">
+                                    <p className="text-xs text-emerald-200/80 leading-relaxed">
                                       Under Tier 2 convenience protocols, corporate accounting advisory oversight applies. <strong>No unauthorized payments must be made in Tier 2</strong>; all transactions are routed through scheduled authorized channels with shared indemnity.
                                     </p>
                                   </div>
@@ -4488,7 +3198,7 @@ export default function App() {
                                   <div className="p-4 rounded-xl bg-indigo-950/40 border border-indigo-500/40 flex flex-col gap-2">
                                     <div className="flex items-center justify-between">
                                       <span className="text-[11px] font-black uppercase tracking-wider text-indigo-300 font-mono">
-                                        Tier 1 (Recommended)
+                                        Tier 1 (Upgrade Option)
                                       </span>
                                       <span className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-indigo-600 text-white">
                                         100% Protected
@@ -4512,10 +3222,10 @@ export default function App() {
                               </div>
                               <div className="flex flex-col gap-1.5">
                                 <h4 className="text-sm sm:text-base font-bold text-amber-950 flex items-center gap-2">
-                                  <span>Important: Tier Upgrade Review Timeline is 3 to 7 Days</span>
+                                  <span>Important: Tier Transition Review Timeline is 3 to 7 Days</span>
                                 </h4>
                                 <p className="text-xs sm:text-sm text-amber-900 leading-relaxed">
-                                  When you submit a request to upgrade your tier to <strong className="font-bold">Tier 1 (₹3,00,000)</strong> or <strong className="font-bold">Tier 2 (₹2,70,000)</strong>, it will take <strong className="font-bold underline decoration-amber-400">3 to 7 days to review</strong> by Indus Limited's Legal and Accounting Governance Committee. During these 3 to 7 days, your active operations continue under your current Tier 3 agreement. Upon approval, corporate CA coverage and updated filing schedules are activated.
+                                  When you submit a request to upgrade to <strong className="font-bold">Tier 1 (₹3,00,000)</strong> or downgrade to <strong className="font-bold">Tier 3 (₹1,40,000)</strong>, it will take <strong className="font-bold underline decoration-amber-400">3 to 7 days to review</strong> by Indus Limited's Legal and Accounting Governance Committee. During these 3 to 7 days, your active operations continue under your current Tier 2 agreement. Upon approval, updated contract terms and filing schedules are activated.
                                 </p>
                               </div>
                             </div>
@@ -4538,16 +3248,16 @@ export default function App() {
                                     <tr className="border-b-2 border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
                                       <th className="py-3 px-4 w-1/3">Feature / Protocol Scope</th>
                                       <th className="py-3 px-4 text-center bg-indigo-50/60 text-indigo-950 rounded-t-xl font-extrabold w-1/5">
-                                        <div>Tier 1</div>
+                                        <div>Tier 1 (Upgrade)</div>
                                         <div className="text-[10px] font-bold text-indigo-600">₹3,00,000</div>
                                       </th>
-                                      <th className="py-3 px-4 text-center text-purple-950 w-1/5">
-                                        <div>Tier 2</div>
-                                        <div className="text-[10px] font-bold text-purple-600">₹2,70,000</div>
+                                      <th className="py-3 px-4 text-center bg-emerald-50/60 text-emerald-950 rounded-t-xl font-extrabold w-1/5">
+                                        <div>Tier 2 (Active Contract)</div>
+                                        <div className="text-[10px] font-bold text-emerald-700">₹2,70,000</div>
                                       </th>
-                                      <th className="py-3 px-4 text-center bg-emerald-50/60 text-emerald-950 rounded-t-xl w-1/5">
-                                        <div>Tier 3 (Active)</div>
-                                        <div className="text-[10px] font-bold text-emerald-700">₹1,40,000</div>
+                                      <th className="py-3 px-4 text-center text-slate-700 w-1/5">
+                                        <div>Tier 3 (Baseline / Downgrade)</div>
+                                        <div className="text-[10px] font-bold text-slate-500">₹1,40,000</div>
                                       </th>
                                     </tr>
                                   </thead>
@@ -4719,13 +3429,13 @@ export default function App() {
                                         Review & Approval Timeline
                                       </td>
                                       <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-indigo-700">
-                                        3 to 7 Days Review
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center font-bold text-purple-700">
-                                        3 to 7 Days Review
+                                        3 to 7 Days Review (Upgrade)
                                       </td>
                                       <td className="py-3.5 px-4 text-center bg-emerald-50/30 font-bold text-emerald-800">
-                                        Active Contract
+                                        Active Contract (Paid)
+                                      </td>
+                                      <td className="py-3.5 px-4 text-center text-slate-500 font-medium">
+                                        3 to 7 Days Review (Downgrade)
                                       </td>
                                     </tr>
                                     <tr>
@@ -4848,7 +3558,7 @@ export default function App() {
                                   <tfoot>
                                     <tr className="border-t-2 border-slate-200">
                                       <td className="py-4 px-4 font-bold text-slate-900">
-                                        Action / Upgrade Option
+                                        Action / Protocol Status
                                       </td>
                                       <td className="py-4 px-4 text-center bg-indigo-50/60 rounded-b-xl">
                                         <button
@@ -4856,24 +3566,24 @@ export default function App() {
                                           onClick={() => openTierRequestModal('tier1')}
                                           className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1 mx-auto active:scale-95"
                                         >
-                                          <span>Request Tier 1</span>
-                                          <ArrowUpRight className="w-3.5 h-3.5" />
-                                        </button>
-                                      </td>
-                                      <td className="py-4 px-4 text-center">
-                                        <button
-                                          type="button"
-                                          onClick={() => openTierRequestModal('tier2')}
-                                          className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1 mx-auto active:scale-95"
-                                        >
-                                          <span>Request Tier 2</span>
+                                          <span>Upgrade to Tier 1</span>
                                           <ArrowUpRight className="w-3.5 h-3.5" />
                                         </button>
                                       </td>
                                       <td className="py-4 px-4 text-center bg-emerald-50/60 rounded-b-xl">
                                         <span className="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-900 font-bold text-xs inline-block">
-                                          Your Active Tier
+                                          Your Active Contract
                                         </span>
+                                      </td>
+                                      <td className="py-4 px-4 text-center">
+                                        <button
+                                          type="button"
+                                          onClick={() => openTierRequestModal('tier3')}
+                                          className="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-xs shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-1 mx-auto active:scale-95"
+                                        >
+                                          <span>Downgrade to Tier 3</span>
+                                          <ArrowDownRight className="w-3.5 h-3.5 text-slate-500" />
+                                        </button>
                                       </td>
                                     </tr>
                                   </tfoot>
@@ -5282,73 +3992,31 @@ export default function App() {
                             <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-md border border-slate-700/60">
                               <div>
                                 <span className="text-xs uppercase tracking-widest font-extrabold text-indigo-400 block mb-1">
-                                  Operator Upgrade Request Portal
+                                  Operator Protocol Portal
                                 </span>
                                 <h4 className="text-lg sm:text-xl font-bold">
-                                  {tierInstallmentStage === 'fully_paid'
-                                    ? 'Tier 2 Active & Fully Settled'
-                                    : tierInstallmentStage === 'advance_paid'
-                                    ? 'Tier 2 Activated — Part 2 Remaining ₹1,00,000 Due'
-                                    : tierUpgradeReviewStatus === 'approved'
-                                    ? 'Tier 2 Upgrade Approved — Pay Advance ₹17,000 to Activate'
-                                    : 'Ready to request an upgrade for Milan Biswas?'}
+                                  Tier 2 Active & Fully Settled
                                 </h4>
                                 <p className="text-xs text-slate-300 mt-1 max-w-xl leading-relaxed">
-                                  {tierInstallmentStage === 'fully_paid'
-                                    ? 'All installments cleared. Full contract validity (5 to 10 years) and dedicated CA consultation active.'
-                                    : tierInstallmentStage === 'advance_paid'
-                                    ? 'Tier 2 (RSPD Protocol) is active via ₹17,000 advance. Settle the remaining ₹1,00,000 (1 Lakh) balance to complete all contract milestones.'
-                                    : tierUpgradeReviewStatus === 'approved'
-                                    ? 'Your Tier 2 (RSPD Protocol) review has been approved. Pay first ₹17,000 in advance to activate Tier 2 and CA advisory; remaining ₹1,00,000 due post-activation.'
-                                    : 'Clicking request will open your applicant profile verification. Review all registered credentials, agree to the 3 to 7 days review turnaround, and submit your application.'}
+                                  All installments cleared. Full contract validity (5 to 10 years) and dedicated CA consultation active under Tier 2 RSPD Protocol. You may submit an official petition to upgrade to Tier 1 or downgrade to Tier 3 baseline.
                                 </p>
                               </div>
                               <div className="flex items-center gap-3 shrink-0 flex-wrap">
-                                {tierInstallmentStage === 'fully_paid' ? (
-                                  <div className="px-5 py-3 rounded-xl bg-emerald-500/20 text-emerald-300 font-bold text-xs border border-emerald-400/30 flex items-center gap-2">
-                                    <Check className="w-4 h-4 stroke-[3]" />
-                                    <span>Tier 2 Paid & Active</span>
-                                  </div>
-                                ) : tierInstallmentStage === 'advance_paid' ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setTierInstallmentChoice('remaining');
-                                      setShowTierPaymentModal(true);
-                                    }}
-                                    className="px-5 py-3 rounded-xl bg-gradient-to-r from-amber-600 to-indigo-600 hover:from-amber-700 hover:to-indigo-700 text-white font-extrabold text-xs border border-amber-400/40 transition-all cursor-pointer flex items-center gap-2 active:scale-98 shadow-lg shadow-amber-600/30 whitespace-nowrap"
-                                  >
-                                    <CreditCard className="w-4 h-4 shrink-0" />
-                                    <span>Pay Remaining ₹1,00,000</span>
-                                  </button>
-                                ) : tierUpgradeReviewStatus === 'approved' ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setTierInstallmentChoice('advance');
-                                      setShowTierPaymentModal(true);
-                                    }}
-                                    className="px-5 py-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-extrabold text-xs border border-purple-400/40 transition-all cursor-pointer flex items-center gap-2 active:scale-98 shadow-lg shadow-purple-600/30 whitespace-nowrap"
-                                  >
-                                    <CreditCard className="w-4 h-4 shrink-0" />
-                                    <span>Pay Advance ₹17,000 to Activate</span>
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => openTierRequestModal('tier2')}
-                                    className="px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/20 transition-all cursor-pointer active:scale-98"
-                                  >
-                                    Request Tier 2 ({formatINR(calculateUpgradeCost('tier2').netPayable)})
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => openTierRequestModal('tier3')}
+                                  className="px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/20 transition-all cursor-pointer flex items-center gap-2 active:scale-98"
+                                >
+                                  <span>Downgrade to Tier 3</span>
+                                  <ArrowDownRight className="w-4 h-4 text-slate-300" />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => openTierRequestModal('tier1')}
                                   className="px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-blue-600 hover:from-indigo-600 hover:to-blue-700 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 transition-all cursor-pointer flex items-center gap-2 active:scale-98"
                                 >
                                   <Sparkles className="w-4 h-4 text-amber-300" />
-                                  <span>Request Tier 1 (Net {formatINR(calculateUpgradeCost('tier1').netPayable)})</span>
+                                  <span>Upgrade to Tier 1 (Net {formatINR(calculateUpgradeCost('tier1').netPayable)})</span>
                                 </button>
                               </div>
                             </div>
@@ -5360,13 +4028,107 @@ export default function App() {
 
                     {activeSidebarTab === 'cryptography' && (
                       <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                        <div className="flex items-center justify-between border-b border-slate-200/50 pb-4">
-                          <h3 className="text-lg font-display font-bold text-slate-900">Decentralized Signature Log</h3>
-                          <span className="px-2.5 py-1 rounded-md bg-emerald-50 text-[10px] font-bold text-emerald-700 border border-emerald-100 uppercase tracking-widest shadow-sm">
-                            Ledger Locked
-                          </span>
+                        {/* Page Header */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/60 pb-5">
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-3 flex-wrap">
+                              <h3 className="text-xl font-display font-bold text-slate-900">Profile Security</h3>
+                              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-xs flex items-center gap-1.5">
+                                <Lock className="w-3.5 h-3.5 text-emerald-600" />
+                                Ledger Locked • Verified
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500">
+                              Verified owner credentials, complete operational specifications, and cryptographic signature audit trail.
+                            </p>
+                          </div>
                         </div>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-2">
+
+                        {/* Owner Details Card */}
+                        <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 shadow-xs flex flex-col gap-5">
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#007a3e] border border-emerald-200 flex items-center justify-center shrink-0">
+                                <UserCheck className="w-5 h-5" />
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 block">
+                                  Registered Operator
+                                </span>
+                                <h4 className="text-base sm:text-lg font-bold text-slate-900">Owner Details</h4>
+                              </div>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                              KYC Verified
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                            {[
+                              { label: 'Name', value: 'Milan Biswas' },
+                              { label: 'Address', value: 'Bagangram North 24 Parganes' },
+                              { label: 'Pin Code', value: '743251' },
+                              { label: 'Nominee', value: 'Usha Rani Biswas' },
+                              { label: 'Relationship of Nominee', value: 'Mother' },
+                              { label: 'Company Agreement', value: 'Completed (5 Year Contract)', badge: 'emerald' },
+                              { label: 'Government Court Agreement', value: 'Processing (20%)', badge: 'amber' }
+                            ].map((item, idx) => (
+                              <div key={idx} className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 flex flex-col gap-1">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{item.label}</span>
+                                {item.badge === 'emerald' ? (
+                                  <span className="text-sm font-bold text-emerald-700 flex items-center gap-1.5">
+                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                    {item.value}
+                                  </span>
+                                ) : item.badge === 'amber' ? (
+                                  <span className="text-sm font-bold text-amber-800 flex items-center gap-1.5">
+                                    <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                                    {item.value}
+                                  </span>
+                                ) : (
+                                  <span className="text-sm font-bold text-slate-800">{item.value}</span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Complete Specifications Card */}
+                        <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 shadow-xs flex flex-col gap-5">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-200 flex items-center justify-center shrink-0">
+                                <FileText className="w-5 h-5" />
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 block">
+                                  Operational & Legal Profile
+                                </span>
+                                <h4 className="text-base sm:text-lg font-bold text-slate-900">Complete Specifications</h4>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={openCertificateView}
+                              className="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1.5 transition-colors cursor-pointer bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 rounded-xl border border-emerald-200 shadow-2xs self-start sm:self-auto"
+                            >
+                              <Printer className="w-4 h-4" />
+                              <span>Print Warrant</span>
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                            {Object.entries(selectedItem.specifications).map(([key, value], idx) => (
+                              <div key={idx} className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 flex flex-col gap-1">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{key}</span>
+                                <span className="text-sm font-bold text-slate-800 break-words">{value}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Cryptographic Security & Signature Log */}
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                           <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-col gap-1">
                             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Protocol</span>
                             <span className="text-sm font-semibold text-slate-800">AES-256-GCM</span>
@@ -5438,6 +4200,134 @@ export default function App() {
                               <span className="text-xs font-medium text-slate-500">Ledger successfully locked and broadcasted.</span>
                             </div>
                           </div>
+                        </div>
+
+                        {/* Contact / Complaint & Report Section */}
+                        <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 shadow-xs flex flex-col gap-5">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#007a3e] border border-emerald-200 flex items-center justify-center shrink-0">
+                                <MessageSquare className="w-5 h-5" />
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 block">
+                                  Operator Support &amp; Grievance Desk
+                                </span>
+                                <h4 className="text-base sm:text-lg font-bold text-slate-900">Contact</h4>
+                              </div>
+                            </div>
+                            <span className="px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold flex items-center gap-1.5 self-start sm:self-auto">
+                              <Clock className="w-3.5 h-3.5 text-amber-600" />
+                              Live Chat Box Enabling Soon
+                            </span>
+                          </div>
+
+                          {/* Live Chat Soon Notice */}
+                          <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/90 flex items-start sm:items-center gap-3 text-xs text-amber-950">
+                            <div className="p-2 rounded-xl bg-amber-100 text-amber-700 shrink-0">
+                              <MessageSquare className="w-4 h-4" />
+                            </div>
+                            <div className="leading-relaxed">
+                              <strong className="font-bold block text-amber-900">Live Chat Box Coming Soon</strong>
+                              <span>
+                                The live chat box will be enabled soon. In the meantime, you can submit a complaint or report any issue using the form below.
+                              </span>
+                            </div>
+                          </div>
+
+                          {!securityContactSubmitted ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                setSecurityContactSubmitted(true);
+                              }}
+                              className="flex flex-col gap-4 text-xs"
+                            >
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <div className="flex flex-col gap-1.5">
+                                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                    Complaint / Report Category
+                                  </label>
+                                  <select
+                                    value={securityContactCategory}
+                                    onChange={(e) => setSecurityContactCategory(e.target.value)}
+                                    className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-800 font-medium focus:outline-none focus:border-emerald-600 text-xs cursor-pointer"
+                                  >
+                                    <option value="General Complaint">General Complaint</option>
+                                    <option value="Payment / Ledger Discrepancy">Payment / Ledger Discrepancy</option>
+                                    <option value="Profile / KYC Correction">Profile / KYC Correction</option>
+                                    <option value="License / Agreement Issue">License / Agreement Issue</option>
+                                    <option value="Technical / Portal Issue">Technical / Portal Issue</option>
+                                  </select>
+                                </div>
+                                <div className="flex flex-col gap-1.5">
+                                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                    Subject / Reference
+                                  </label>
+                                  <input
+                                    type="text"
+                                    required
+                                    value={securityContactSubject}
+                                    onChange={(e) => setSecurityContactSubject(e.target.value)}
+                                    placeholder="Brief summary of your complaint or report"
+                                    className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-800 font-medium focus:outline-none focus:border-emerald-600 text-xs"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="flex flex-col gap-1.5">
+                                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                  Complaint / Report Details
+                                </label>
+                                <textarea
+                                  rows={3}
+                                  required
+                                  value={securityContactMessage}
+                                  onChange={(e) => setSecurityContactMessage(e.target.value)}
+                                  placeholder="Describe the issue, discrepancy, or complaint in detail..."
+                                  className="p-3 rounded-xl bg-white border border-slate-200 text-slate-800 font-medium focus:outline-none focus:border-emerald-600 text-xs resize-none"
+                                />
+                              </div>
+
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                                <span className="text-[11px] text-slate-400 font-medium">
+                                  Logged under Operator ID: <strong className="font-mono text-slate-600">Indus@Milan@2026</strong>
+                                </span>
+                                <button
+                                  type="submit"
+                                  className="px-5 py-2.5 rounded-xl bg-[#007a3e] hover:bg-[#006030] text-white font-bold text-xs shadow-sm transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95 self-start sm:self-auto"
+                                >
+                                  <Send className="w-3.5 h-3.5" />
+                                  <span>Submit Complaint / Report</span>
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                              <div className="flex items-start gap-3">
+                                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                                <div className="flex flex-col gap-1 text-xs">
+                                  <span className="font-bold text-emerald-950 text-sm">
+                                    Complaint / Report Submitted (Ref: CMP-2026-WB-7983)
+                                  </span>
+                                  <p className="text-emerald-800 leading-relaxed">
+                                    Your report under <strong>{securityContactCategory}</strong> has been logged for review by the Indus Compliance Desk. The live chat box will be enabled soon for real-time follow-ups.
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSecurityContactSubmitted(false);
+                                  setSecurityContactSubject('');
+                                  setSecurityContactMessage('');
+                                }}
+                                className="px-4 py-2 rounded-xl bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-xs transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
+                              >
+                                Submit Another
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
@@ -6174,18 +5064,32 @@ export default function App() {
 
               {/* Modal Header */}
               <div className="flex items-start gap-3.5 border-b border-slate-100 pb-4 pr-8">
-                <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 border border-indigo-100">
-                  <ArrowUpRight className="w-6 h-6" />
+                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border ${
+                  selectedUpgradeTier === 'tier3'
+                    ? 'bg-slate-100 text-slate-700 border-slate-200'
+                    : 'bg-indigo-50 text-indigo-600 border-indigo-100'
+                }`}>
+                  {selectedUpgradeTier === 'tier3' ? (
+                    <ArrowDownRight className="w-6 h-6 text-slate-700" />
+                  ) : (
+                    <ArrowUpRight className="w-6 h-6 text-indigo-600" />
+                  )}
                 </div>
                 <div>
-                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200/60">
-                    Application For Protocol Transition
+                  <span className={`text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-0.5 rounded-full border ${
+                    selectedUpgradeTier === 'tier3'
+                      ? 'text-slate-700 bg-slate-100 border-slate-200'
+                      : 'text-indigo-600 bg-indigo-50 border-indigo-200/60'
+                  }`}>
+                    {selectedUpgradeTier === 'tier3' ? 'Application For Protocol Downgrade' : 'Application For Protocol Upgrade'}
                   </span>
                   <h3 className="text-xl font-bold text-slate-900 mt-1">
-                    Contract Tier Upgrade Request
+                    {selectedUpgradeTier === 'tier3' ? 'Contract Tier Downgrade Request' : 'Contract Tier Upgrade Request'}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Official petition to upgrade from Tier 3 to {selectedUpgradeTier === 'tier1' ? 'Tier 1 (₹3,00,000)' : 'Tier 2 (₹2,70,000)'}
+                    {selectedUpgradeTier === 'tier3'
+                      ? 'Official petition to downgrade from Tier 2 to Tier 3 Baseline Self-Managed Operations'
+                      : 'Official petition to upgrade from Tier 2 to Tier 1 (₹3,00,000) PRSPD Protocol'}
                   </p>
                 </div>
               </div>
@@ -6197,14 +5101,14 @@ export default function App() {
                   <span className="font-bold text-sm text-amber-900 block mb-0.5">
                     Administrative Review Period: 3 to 7 Days
                   </span>
-                  Please note that all tier upgrades require formal regulatory clearance by Indus Limited's Legal & Accounting Committee. Upon submission, <strong className="text-amber-900 font-bold underline decoration-amber-400">it will take 3 to 7 days to review</strong> your request before the new contract tier and Chartered Accountant (CA) allocation take effect.
+                  Please note that all contract adjustments require formal regulatory clearance by Indus Limited's Legal & Accounting Committee. Upon submission, <strong className="text-amber-900 font-bold underline decoration-amber-400">it will take 3 to 7 days to review</strong> your request before any contract amendment takes effect.
                 </div>
               </div>
 
               {/* Selected Tier Switcher */}
               <div className="flex flex-col gap-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Select Upgrade Tier
+                  Select Requested Tier
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   <button
@@ -6217,7 +5121,7 @@ export default function App() {
                     }`}
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold text-slate-900">Tier 1 Contract</span>
+                      <span className="text-xs font-bold text-slate-900">Tier 1 (Upgrade)</span>
                       <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">
                         PRSPD
                       </span>
@@ -6228,21 +5132,21 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => setSelectedUpgradeTier('tier2')}
+                    onClick={() => setSelectedUpgradeTier('tier3')}
                     className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between ${
-                      selectedUpgradeTier === 'tier2'
-                        ? 'border-purple-600 bg-purple-50/40 shadow-sm ring-2 ring-purple-500/20'
+                      selectedUpgradeTier === 'tier3'
+                        ? 'border-slate-700 bg-slate-100/80 shadow-sm ring-2 ring-slate-400/20'
                         : 'border-slate-200 bg-slate-50/50 hover:border-slate-300'
                     }`}
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold text-slate-900">Tier 2 Contract</span>
-                      <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-purple-100 text-purple-800">
-                        RSPD
+                      <span className="text-xs font-bold text-slate-900">Tier 3 (Downgrade)</span>
+                      <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">
+                        Baseline
                       </span>
                     </div>
-                    <span className="text-lg font-black text-purple-950">₹2,70,000</span>
-                    <span className="text-[10px] text-purple-700 font-bold mt-1">5–10 Yrs Tenure • Ex-Service & Suite Excluded</span>
+                    <span className="text-lg font-black text-slate-800">₹1,40,000</span>
+                    <span className="text-[10px] text-slate-600 font-bold mt-1">Self-Managed • Company CA Excluded</span>
                   </button>
                 </div>
               </div>
@@ -6300,12 +5204,12 @@ export default function App() {
                   <div className="sm:col-span-2 grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/50 bg-white p-3 rounded-xl border border-slate-200/60">
                     <div>
                       <span className="text-[10px] uppercase font-bold text-slate-400 block">Current Active Contract</span>
-                      <span className="font-extrabold text-emerald-800">Tier 3 (₹1,40,000)</span>
+                      <span className="font-extrabold text-emerald-800">Tier 2 (₹2,70,000)</span>
                     </div>
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Requested Upgraded Contract</span>
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Requested Contract</span>
                       <span className="font-extrabold text-indigo-700">
-                        {selectedUpgradeTier === 'tier1' ? 'Tier 1 (₹3,00,000)' : 'Tier 2 (₹2,70,000)'}
+                        {selectedUpgradeTier === 'tier1' ? 'Tier 1 (₹3,00,000) Upgrade' : selectedUpgradeTier === 'tier3' ? 'Tier 3 (₹1,40,000) Downgrade' : 'Tier 2 (₹2,70,000)'}
                       </span>
                     </div>
                   </div>
@@ -6313,49 +5217,67 @@ export default function App() {
               </div>
 
               {/* Dynamic Net Settlement Breakdown inside Modal */}
-              {(() => {
-                const modalCalc = calculateUpgradeCost(selectedUpgradeTier);
-                return (
-                  <div className="bg-gradient-to-br from-indigo-50/60 via-slate-50 to-blue-50/40 rounded-2xl border-2 border-indigo-200/80 p-4.5 flex flex-col gap-3.5">
-                    <div className="flex items-center justify-between border-b border-indigo-100 pb-2.5">
-                      <div className="flex items-center gap-2">
-                        <Calculator className="w-4 h-4 text-indigo-600" />
-                        <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                          Net Upgrade Settlement & Deductions
+              {selectedUpgradeTier === 'tier3' ? (
+                <div className="bg-slate-50 rounded-2xl border-2 border-slate-200 p-4.5 flex flex-col gap-3">
+                  <div className="flex items-center justify-between border-b border-slate-200/80 pb-2">
+                    <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                      Downgrade Terms & CA Exclusion Notice
+                    </span>
+                    <span className="text-xs font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded border border-amber-300">
+                      Baseline Self-Managed
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    By submitting this request to downgrade to <strong>Tier 3 Baseline</strong>, all corporate Chartered Accountant (CA) services and corporate legal protection will be revoked. Milan Biswas will be 100% personally liable for all operational filings (MNOP, PPOP, GST, ITR, PT, Revenue 3R) under the baseline independent protocol. No additional payment is required for this transition.
+                  </p>
+                  <div className="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <span className="text-xs text-slate-500 font-medium">Additional Amount Payable:</span>
+                    <span className="text-sm font-black text-emerald-700 font-mono">₹0.00 (No Net Due)</span>
+                  </div>
+                </div>
+              ) : (
+                (() => {
+                  const modalCalc = calculateUpgradeCost(selectedUpgradeTier);
+                  return (
+                    <div className="bg-gradient-to-br from-indigo-50/60 via-slate-50 to-blue-50/40 rounded-2xl border-2 border-indigo-200/80 p-4.5 flex flex-col gap-3.5">
+                      <div className="flex items-center justify-between border-b border-indigo-100 pb-2.5">
+                        <div className="flex items-center gap-2">
+                          <Calculator className="w-4 h-4 text-indigo-600" />
+                          <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                            Net Upgrade Settlement & Deductions
+                          </span>
+                        </div>
+                        <span className="text-xs font-black text-indigo-900 font-mono">
+                          Net: {formatINR(modalCalc.netPayable)}
                         </span>
                       </div>
-                      <span className="text-xs font-black text-indigo-900 font-mono">
-                        Net: {formatINR(modalCalc.netPayable)}
-                      </span>
-                    </div>
 
-                    {/* Accommodation Checkbox Toggles inside Modal */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {/* Bidding Amount */}
-                      <label className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all ${
-                        includeBiddingCredit
-                          ? 'border-indigo-600 bg-white ring-1 ring-indigo-500/20'
-                          : 'border-slate-200 bg-white/70 hover:border-slate-300'
-                      }`}>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={includeBiddingCredit}
-                            onChange={(e) => setIncludeBiddingCredit(e.target.checked)}
-                            className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer accent-indigo-600"
-                          />
-                          <div className="flex flex-col">
-                            <span className="text-[11px] font-bold text-slate-800">Bidding Deposit Accommodation</span>
-                            <span className="text-[10px] text-slate-500">Already paid & verified</span>
+                      {/* Accommodation Checkbox Toggles inside Modal */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {/* Bidding Amount */}
+                        <label className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all ${
+                          includeBiddingCredit
+                            ? 'border-indigo-600 bg-white ring-1 ring-indigo-500/20'
+                            : 'border-slate-200 bg-white/70 hover:border-slate-300'
+                        }`}>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={includeBiddingCredit}
+                              onChange={(e) => setIncludeBiddingCredit(e.target.checked)}
+                              className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer accent-indigo-600"
+                            />
+                            <div className="flex flex-col">
+                              <span className="text-[11px] font-bold text-slate-800">Bidding Deposit Accommodation</span>
+                              <span className="text-[10px] text-slate-500">Already paid & verified</span>
+                            </div>
                           </div>
-                        </div>
-                        <span className={`text-xs font-black font-mono ${includeBiddingCredit ? 'text-indigo-700' : 'text-slate-400 line-through'}`}>
-                          - ₹13,000
-                        </span>
-                      </label>
+                          <span className={`text-xs font-black font-mono ${includeBiddingCredit ? 'text-indigo-700' : 'text-slate-400 line-through'}`}>
+                            - ₹13,000
+                          </span>
+                        </label>
 
-                      {/* Court Agreement - Available in Tier 1, Locked/Disabled in Tier 2 */}
-                      {selectedUpgradeTier === 'tier1' ? (
+                        {/* Court Agreement - Available in Tier 1 */}
                         <label className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all ${
                           includeCourtCredit
                             ? 'border-indigo-600 bg-white ring-1 ring-indigo-500/20'
@@ -6377,59 +5299,36 @@ export default function App() {
                             - ₹11,500
                           </span>
                         </label>
-                      ) : (
-                        <div className="p-2.5 rounded-xl border border-slate-200 bg-slate-100/80 flex items-center justify-between opacity-70 cursor-not-allowed">
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="checkbox"
-                              checked={false}
-                              disabled={true}
-                              className="w-4 h-4 rounded border-slate-300 text-slate-400 cursor-not-allowed opacity-40"
-                            />
-                            <div className="flex flex-col">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-[11px] font-bold text-slate-600">Court Agreement Processing</span>
-                                <span className="text-[9px] font-black uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300">
-                                  Tier 1 Only
-                                </span>
-                              </div>
-                              <span className="text-[10px] text-amber-900 font-medium">Cannot be selected in Tier 2</span>
-                            </div>
-                          </div>
-                          <span className="text-[11px] font-bold font-mono text-slate-400 bg-slate-200/80 px-2 py-0.5 rounded">
-                            Not Applicable
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                      </div>
 
-                    {/* Math Equation Row */}
-                    <div className="bg-white p-3 rounded-xl border border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-1.5 flex-wrap text-slate-600 font-medium">
-                        <span>Total: <strong className="text-slate-900 font-mono">{formatINR(modalCalc.grossPrice)}</strong></span>
-                        <span>−</span>
-                        <span className="text-emerald-700">Paid Base: <strong className="font-mono">- ₹1,40,000</strong></span>
-                        {includeBiddingCredit && (
-                          <>
-                            <span>−</span>
-                            <span className="text-indigo-700">Bidding: <strong className="font-mono">- ₹13,000</strong></span>
-                          </>
-                        )}
-                        {selectedUpgradeTier === 'tier1' && includeCourtCredit && (
-                          <>
-                            <span>−</span>
-                            <span className="text-indigo-700">Court: <strong className="font-mono">- ₹11,500</strong></span>
-                          </>
-                        )}
-                      </div>
-                      <div className="flex items-baseline gap-1 self-end sm:self-auto">
-                        <span className="text-[10px] uppercase font-bold text-slate-400">Net Payable:</span>
-                        <span className="text-sm font-black text-indigo-900 font-mono">{formatINR(modalCalc.netPayable)}</span>
+                      {/* Math Equation Row */}
+                      <div className="bg-white p-3 rounded-xl border border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-1.5 flex-wrap text-slate-600 font-medium">
+                          <span>Total: <strong className="text-slate-900 font-mono">{formatINR(modalCalc.grossPrice)}</strong></span>
+                          <span>−</span>
+                          <span className="text-emerald-700">Paid Base: <strong className="font-mono">- ₹1,40,000</strong></span>
+                          {includeBiddingCredit && (
+                            <>
+                              <span>−</span>
+                              <span className="text-indigo-700">Bidding: <strong className="font-mono">- ₹13,000</strong></span>
+                            </>
+                          )}
+                          {includeCourtCredit && (
+                            <>
+                              <span>−</span>
+                              <span className="text-indigo-700">Court: <strong className="font-mono">- ₹11,500</strong></span>
+                            </>
+                          )}
+                        </div>
+                        <div className="flex items-baseline gap-1 self-end sm:self-auto">
+                          <span className="text-[10px] uppercase font-bold text-slate-400">Net Payable:</span>
+                          <span className="text-sm font-black text-indigo-900 font-mono">{formatINR(modalCalc.netPayable)}</span>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })()}
+                  );
+                })()
+              )}
 
               {/* Agreement Checkbox */}
               <label className="flex items-start gap-3 p-4 rounded-2xl border-2 border-slate-200 bg-slate-50 hover:bg-slate-100/80 cursor-pointer transition-colors">
@@ -6441,7 +5340,15 @@ export default function App() {
                   className="w-5 h-5 rounded border-slate-300 text-[#007a3e] focus:ring-[#007a3e] mt-0.5 cursor-pointer shrink-0 accent-[#007a3e]"
                 />
                 <div className="text-xs text-slate-700 leading-relaxed font-medium">
-                  I, <strong className="text-slate-900 font-bold">Milan Biswas</strong>, have reviewed all applicant details and hereby submit this contract tier upgrade request for <strong className="text-slate-900 font-bold">{selectedUpgradeTier === 'tier1' ? 'Tier 1 (PRSPD Protocol — 5 to 20 Years Tenure with Full Ex-Service & Corporate Services Suite)' : 'Tier 2 (RSPD Protocol — 5 to 10 Years Tenure without Ex-Service)'}</strong> with a dynamic net payable amount of <strong className="text-indigo-950 font-bold font-mono">{formatINR(calculateUpgradeCost(selectedUpgradeTier).netPayable)}</strong> (after deducting ₹1,40,000 previously paid earlier{includeBiddingCredit ? ' and ₹13,000 bidding deposit' : ''}{selectedUpgradeTier === 'tier1' && includeCourtCredit ? ' and ₹11,500 court agreement fee' : ''}). I fully agree that this upgrade requires a mandatory <strong className="text-slate-900 font-bold underline">3 to 7 days review period</strong> by Indus Limited administration before the upgraded contract terms become active.
+                  {selectedUpgradeTier === 'tier3' ? (
+                    <>
+                      I, <strong className="text-slate-900 font-bold">Milan Biswas</strong>, have reviewed all applicant details and hereby submit this official petition to transition back to <strong className="text-slate-900 font-bold">Tier 3 Baseline Self-Managed Operations (₹1,40,000)</strong>. I understand and acknowledge that downgrading revokes company Chartered Accountant (CA) allocation and corporate indemnity, placing 100% personal statutory liability on the operator. I agree that this transition requires a mandatory <strong className="text-slate-900 font-bold underline">3 to 7 days review period</strong> by Indus Limited administration.
+                    </>
+                  ) : (
+                    <>
+                      I, <strong className="text-slate-900 font-bold">Milan Biswas</strong>, have reviewed all applicant details and hereby submit this contract tier upgrade request for <strong className="text-slate-900 font-bold">Tier 1 (PRSPD Protocol — 5 to 20 Years Tenure with Full Ex-Service & Corporate Services Suite)</strong> with a dynamic net payable amount of <strong className="text-indigo-950 font-bold font-mono">{formatINR(calculateUpgradeCost(selectedUpgradeTier).netPayable)}</strong> (after deducting ₹1,40,000 previously paid earlier{includeBiddingCredit ? ' and ₹13,000 bidding deposit' : ''}{includeCourtCredit ? ' and ₹11,500 court agreement fee' : ''}). I fully agree that this upgrade requires a mandatory <strong className="text-slate-900 font-bold underline">3 to 7 days review period</strong> by Indus Limited administration before the upgraded contract terms become active.
+                    </>
+                  )}
                 </div>
               </label>
 
@@ -6460,12 +5367,14 @@ export default function App() {
                   onClick={handleAgreeAndSubmitTier}
                   className={`w-full sm:w-auto px-7 py-3.5 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 ${
                     isTierAgreementChecked
-                      ? 'bg-[#007a3e] hover:bg-emerald-700 text-white shadow-lg shadow-emerald-700/25 active:scale-98 cursor-pointer'
+                      ? selectedUpgradeTier === 'tier3'
+                        ? 'bg-slate-800 hover:bg-slate-900 text-white shadow-lg active:scale-98 cursor-pointer'
+                        : 'bg-[#007a3e] hover:bg-emerald-700 text-white shadow-lg shadow-emerald-700/25 active:scale-98 cursor-pointer'
                       : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                   }`}
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Agree and Submit</span>
+                  <span>{selectedUpgradeTier === 'tier3' ? 'Submit Downgrade Request' : 'Agree and Submit Upgrade Request'}</span>
                 </button>
               </div>
             </motion.div>
@@ -6496,7 +5405,7 @@ export default function App() {
                 </div>
                 <div>
                   <h3 className="text-xl sm:text-2xl font-bold text-slate-900">
-                    Tier Upgrade Request Submitted
+                    {upgradeSubmittedTier === 'tier3' ? 'Tier Downgrade Request Submitted' : 'Tier Upgrade Request Submitted'}
                   </h3>
                   <p className="text-xs text-slate-500 mt-1">
                     Application successfully registered on the Indus Administrative Ledger
@@ -6507,7 +5416,7 @@ export default function App() {
                   <Clock className="w-5 h-5 text-amber-700 mt-0.5 shrink-0" />
                   <div className="text-xs text-amber-950 leading-relaxed">
                     <strong className="text-amber-900 block mb-0.5 font-bold">Review Timeline: 3 to 7 Days</strong>
-                    Your request for <strong className="text-slate-900">{upgradeSubmittedTier === 'tier1' ? 'Tier 1 (₹3,00,000)' : 'Tier 2 (₹2,70,000)'}</strong> will take <strong className="font-bold">3 to 7 days to review</strong> by Indus Limited's Legal and Governance Board.
+                    Your request for <strong className="text-slate-900">{upgradeSubmittedTier === 'tier1' ? 'Tier 1 (₹3,00,000)' : upgradeSubmittedTier === 'tier3' ? 'Tier 3 (₹1,40,000 Baseline)' : 'Tier 2 (₹2,70,000)'}</strong> will take <strong className="font-bold">3 to 7 days to review</strong> by Indus Limited's Legal and Governance Board.
                   </div>
                 </div>
 
@@ -6524,13 +5433,13 @@ export default function App() {
                   <div className="flex justify-between">
                     <span className="text-slate-400">Requested Tier:</span>
                     <span className="font-bold text-indigo-700">
-                      {upgradeSubmittedTier === 'tier1' ? 'Tier 1 (₹3,00,000)' : 'Tier 2 (₹2,70,000)'}
+                      {upgradeSubmittedTier === 'tier1' ? 'Tier 1 (₹3,00,000)' : upgradeSubmittedTier === 'tier3' ? 'Tier 3 (₹1,40,000 Baseline)' : 'Tier 2 (₹2,70,000)'}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-400">Net Amount to Pay:</span>
                     <span className="font-mono font-bold text-emerald-800">
-                      {formatINR(calculateUpgradeCost(upgradeSubmittedTier).netPayable)}
+                      {upgradeSubmittedTier === 'tier3' ? '₹0.00 (No Net Due)' : formatINR(calculateUpgradeCost(upgradeSubmittedTier).netPayable)}
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -7512,26 +6421,80 @@ export default function App() {
                   <FileBadge className="w-5 h-5" />
                   <span>License</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => { navigateTo('payments', paymentSubTab); setIsMobileMenuOpen(false); }}
-                  className={`flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all font-semibold text-sm ${activeSidebarTab === 'payments' ? 'bg-emerald-50 text-[#007a3e]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
-                >
-                  <CreditCard className="w-5 h-5" />
-                  <span>Payments</span>
-                  {!isContractCancelled && !paymentSuccessId && (
-                    <span className="ml-auto flex items-center justify-center px-2 py-0.5 bg-red-50 text-red-600 border border-red-100 rounded-full text-[10px] font-bold tracking-wide shadow-sm animate-pulse">
-                      DUE
-                    </span>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => { navigateTo('payments', paymentSubTab); setIsMobileMenuOpen(false); }}
+                    className={`flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all font-semibold text-sm w-full text-left ${activeSidebarTab === 'payments' ? 'bg-emerald-50 text-[#007a3e]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
+                  >
+                    <CreditCard className="w-5 h-5" />
+                    <span>Payments</span>
+                    {tierInstallmentStage === 'fully_paid' ? (
+                      <span className="ml-auto flex items-center justify-center px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-bold tracking-wide">
+                        PAID
+                      </span>
+                    ) : !isContractCancelled && !paymentSuccessId ? (
+                      <span className="ml-auto flex items-center justify-center px-2 py-0.5 bg-red-50 text-red-600 border border-red-100 rounded-full text-[10px] font-bold tracking-wide shadow-sm animate-pulse">
+                        DUE
+                      </span>
+                    ) : null}
+                  </button>
+                  {/* Mobile Payments Submenu */}
+                  {activeSidebarTab === 'payments' && (
+                    <div className="ml-8 mt-1 mb-2 flex flex-col gap-1 border-l-2 border-emerald-300 pl-3">
+                      <button
+                        type="button"
+                        onClick={() => { navigateTo('payments', 'info'); setIsMobileMenuOpen(false); }}
+                        className={`text-xs py-2 px-2.5 rounded-xl text-left font-medium flex items-center gap-2 ${
+                          paymentSubTab === 'info' ? 'bg-emerald-100 text-emerald-950 font-bold' : 'text-slate-600'
+                        }`}
+                      >
+                        <CreditCard className="w-4 h-4 text-emerald-700" />
+                        <span>Payment Info</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { navigateTo('payments', 'history'); setIsMobileMenuOpen(false); }}
+                        className={`text-xs py-2 px-2.5 rounded-xl text-left font-medium flex items-center justify-between ${
+                          paymentSubTab === 'history' ? 'bg-emerald-100 text-emerald-950 font-bold' : 'text-slate-600'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <History className="w-4 h-4 text-emerald-700" />
+                          <span>Payment History</span>
+                        </div>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-950 font-bold">10 Records</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { navigateTo('payments', 'details'); setIsMobileMenuOpen(false); }}
+                        className={`text-xs py-2 px-2.5 rounded-xl text-left font-medium flex items-center gap-2 ${
+                          paymentSubTab === 'details' ? 'bg-emerald-100 text-emerald-950 font-bold' : 'text-slate-600'
+                        }`}
+                      >
+                        <Calculator className="w-4 h-4 text-emerald-700" />
+                        <span>Monthly Details</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { navigateTo('payments', 'upgrade'); setIsMobileMenuOpen(false); }}
+                        className={`text-xs py-2 px-2.5 rounded-xl text-left font-medium flex items-center gap-2 ${
+                          paymentSubTab === 'upgrade' ? 'bg-emerald-100 text-emerald-950 font-bold' : 'text-slate-600'
+                        }`}
+                      >
+                        <ArrowUpRight className="w-4 h-4 text-indigo-600" />
+                        <span>Upgrade Tier</span>
+                      </button>
+                    </div>
                   )}
-                </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => { navigateTo('cryptography'); setIsMobileMenuOpen(false); }}
                   className={`flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all font-semibold text-sm ${activeSidebarTab === 'cryptography' ? 'bg-emerald-50 text-[#007a3e]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
                 >
                   <Lock className="w-5 h-5" />
-                  <span>Security Log</span>
+                  <span>Profile Security</span>
                 </button>
                 {selectedItem?.transitRoute && (
                   <button
@@ -7568,6 +6531,279 @@ export default function App() {
                 <p className="text-[11px] text-slate-500 leading-relaxed font-medium">
                   Your connection is authenticated. Cryptographic keys and clearances are active.
                 </p>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Tier 2 Official Invoice Modal */}
+      <AnimatePresence>
+        {showTier2InvoiceModal && (
+          <div
+            id="tier2-invoice-modal-root"
+            className="fixed inset-0 bg-slate-900/75 backdrop-blur-md flex flex-col items-center justify-center p-2 sm:p-4 z-[90] overflow-hidden animate-in fade-in duration-200"
+            onClick={() => setShowTier2InvoiceModal(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.97, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.97, opacity: 0 }}
+              id="tier2-invoice-modal-card"
+              className="bg-white rounded-2xl max-w-4xl w-full max-h-[94vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* 1. STICKY TOP CONTROL / ACTION BAR (ALWAYS VISIBLE - NEVER SCROLLS AWAY) */}
+              <div className="px-4 sm:px-6 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0 no-print">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-1.5 bg-emerald-100 text-[#007a3e] rounded-lg">
+                    <Receipt className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="font-extrabold text-slate-900 text-xs sm:text-sm">
+                      Tier 2 Settlement Tax Invoice
+                    </span>
+                    <span className="ml-2 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
+                      PAID IN FULL
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePrintTier2Invoice}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-white text-slate-700 font-bold text-xs transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                    title="Print or save as PDF (Fits on 1 Page)"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-slate-600" />
+                    <span className="hidden sm:inline">Print / Save PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadTier2Invoice}
+                    className="px-3 py-1.5 rounded-lg bg-[#007a3e] hover:bg-[#006030] text-white font-bold text-xs transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                    title="Download invoice HTML file"
+                  >
+                    <Download className="w-3.5 h-3.5 text-white" />
+                    <span className="hidden sm:inline">Download</span>
+                  </button>
+                  {/* Clear Prominent Close Button */}
+                  <button
+                    type="button"
+                    onClick={() => setShowTier2InvoiceModal(false)}
+                    className="px-3.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-300 active:scale-95"
+                    title="Close this invoice window (Esc)"
+                  >
+                    <X className="w-4 h-4 text-slate-700" />
+                    <span>Close</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 2. SCROLLABLE PREVIEW BODY CONTAINING PRINTABLE CERTIFICATE */}
+              <div className="flex-1 overflow-y-auto p-3 sm:p-6 bg-slate-100/70 flex justify-center">
+                {/* Single-Page Printable Invoice Card */}
+                <div
+                  id="tier2-invoice-printable"
+                  className="bg-white rounded-xl border-4 border-double border-[#007a3e] p-5 sm:p-7 shadow-lg relative overflow-hidden w-full max-w-3xl flex flex-col gap-3.5"
+                >
+                  {/* Vintage double rules */}
+                  <div className="absolute inset-1.5 border border-[#007a3e]/15 pointer-events-none" />
+                  <div className="absolute inset-3 border border-slate-200/50 pointer-events-none" />
+
+                  {/* Watermark IL */}
+                  <div className="absolute left-[50%] top-[48%] -translate-x-1/2 -translate-y-1/2 opacity-[0.03] pointer-events-none select-none">
+                    <div className="w-[300px] h-[300px] rounded-full border-12 border-[#007a3e] flex items-center justify-center">
+                      <span className="font-display font-black text-[#007a3e] text-[170px]">IL</span>
+                    </div>
+                  </div>
+
+                  {/* Invoice Header: Company Logo & Government Logo on SAME Page/Row */}
+                  <div className="flex flex-col sm:flex-row items-center sm:items-start justify-between gap-3 border-b-2 border-[#007a3e] pb-3.5 relative z-1">
+                    {/* Logos Side-by-Side */}
+                    <div className="flex items-center gap-3 sm:gap-4 flex-wrap justify-center sm:justify-start">
+                      <IndusLogo size="sm" />
+                      <div className="hidden min-[480px]:block h-8 w-[1px] bg-slate-300" />
+                      <IndiaGovEmblem size="sm" showText={true} />
+                    </div>
+
+                    {/* Badge and Details */}
+                    <div className="flex flex-col items-center sm:items-end text-center sm:text-right font-mono">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 w-fit">
+                        PAID IN FULL &bull; CLEARED
+                      </span>
+                      <span className="text-xs font-bold text-slate-800 mt-1">Invoice #: INV-IL-2026-WB-7983</span>
+                      <span className="text-[11px] text-slate-500 font-sans">Date: 02 November 2026</span>
+                      <span className="text-[9px] text-slate-400 font-sans">GSTIN: 19AAACI2284M1Z2 &bull; CIN: L64201WB2006PLC111111</span>
+                    </div>
+                  </div>
+
+                  {/* Subtitle Banner */}
+                  <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-slate-500 bg-slate-50 px-3 py-1 rounded border border-slate-200 relative z-1">
+                    <span className="font-bold text-[#007a3e]">Official Commercial Tax & Contract Settlement Invoice</span>
+                    <span className="text-slate-400 hidden sm:inline">Authority: Directorate of Commercial Taxes, West Bengal</span>
+                  </div>
+
+                  {/* Operator & Contract Specification Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs relative z-1">
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-1">
+                      <span className="font-bold text-slate-400 uppercase tracking-wider text-[9px]">Operator / Account Holder</span>
+                      <span className="font-extrabold text-slate-900 text-sm">Milan Biswas</span>
+                      <div className="text-slate-600 text-[11px] leading-tight space-y-0.5">
+                        <div><strong>Account ID:</strong> Indus@Milan@2026</div>
+                        <div><strong>CKYC No:</strong> 7998643-233976 | <strong>DOB:</strong> 02/01/1984</div>
+                        <div><strong>Branch:</strong> Bangaon, North 24 Parganas, WB</div>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-1">
+                      <span className="font-bold text-slate-400 uppercase tracking-wider text-[9px]">Contract Specification</span>
+                      <span className="font-extrabold text-slate-900 text-sm">Tier 2 Protocol (New RSPD)</span>
+                      <div className="text-slate-600 text-[11px] leading-tight space-y-0.5">
+                        <div><strong>Tenure:</strong> 5 to 10 Years Validity</div>
+                        <div><strong>Tracking Code:</strong> IL-UPG-7983-2026-WB</div>
+                        <div><strong>Status:</strong> Activated & Fully Settled (&inr;0 Liability)</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Financial Settlement Ledger Table */}
+                  <div className="border border-slate-200 rounded-lg overflow-hidden relative z-1 text-xs">
+                    <table className="w-full text-left">
+                      <thead className="bg-slate-100 text-slate-600 font-bold uppercase text-[9px]">
+                        <tr>
+                          <th className="py-2 px-2.5">Description</th>
+                          <th className="py-2 px-2.5">Method / Reference</th>
+                          <th className="py-2 px-2.5">Date</th>
+                          <th className="py-2 px-2.5 text-right">Amount (INR)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-[11px] text-slate-700 font-medium">
+                        <tr>
+                          <td className="py-1.5 px-2.5 font-bold text-slate-900">Tier 2 Agreement Gross Protocol Fee</td>
+                          <td className="py-1.5 px-2.5 text-slate-600">RSPD 5–10 Yrs Institutional Term</td>
+                          <td className="py-1.5 px-2.5 text-slate-500 font-mono">21-10-2026</td>
+                          <td className="py-1.5 px-2.5 text-right font-bold text-slate-900 font-mono">₹2,70,000.00</td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 px-2.5 font-medium text-emerald-800">Less: Paid Baseline Credit (Tier 3 Transition)</td>
+                          <td className="py-1.5 px-2.5 text-slate-500">Auto-Credited Deposit</td>
+                          <td className="py-1.5 px-2.5 text-slate-500 font-mono">21-10-2026</td>
+                          <td className="py-1.5 px-2.5 text-right font-bold text-emerald-700 font-mono">- ₹1,40,000.00</td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 px-2.5 font-medium text-emerald-800">Less: Preliminary Bidding Deposit Credit</td>
+                          <td className="py-1.5 px-2.5 text-slate-500">Verified Credit Deduction</td>
+                          <td className="py-1.5 px-2.5 text-slate-500 font-mono">21-10-2026</td>
+                          <td className="py-1.5 px-2.5 text-right font-bold text-emerald-700 font-mono">- ₹13,000.00</td>
+                        </tr>
+                        <tr className="bg-slate-50 font-bold">
+                          <td className="py-1.5 px-2.5 text-slate-900">Net Payable Contract Balance</td>
+                          <td className="py-1.5 px-2.5 text-slate-600">2-Part Installment Term</td>
+                          <td className="py-1.5 px-2.5 text-slate-500 font-mono">21-10-2026</td>
+                          <td className="py-1.5 px-2.5 text-right text-slate-900 font-mono">₹1,17,000.00</td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 px-2.5 text-slate-900 font-semibold">Part 1: Advance Activation Payment</td>
+                          <td className="py-1.5 px-2.5 text-slate-500 font-mono text-[10px]">Online Clearance ({tierAdvancePaidId})</td>
+                          <td className="py-1.5 px-2.5 text-slate-500 font-mono">21-10-2026</td>
+                          <td className="py-1.5 px-2.5 text-right font-bold text-emerald-700 font-mono">₹17,000.00 (PAID)</td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 px-2.5 text-slate-900 font-semibold">Part 2: Remaining Settlement Payment</td>
+                          <td className="py-1.5 px-2.5 text-slate-500 font-mono text-[10px]">NEFT SBI Bangaon ({tierFinalPaidId})</td>
+                          <td className="py-1.5 px-2.5 text-slate-500 font-mono">02-11-2026</td>
+                          <td className="py-1.5 px-2.5 text-right font-bold text-emerald-700 font-mono">₹1,00,000.00 (PAID)</td>
+                        </tr>
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-emerald-50 font-bold border-t-2 border-emerald-300 text-emerald-950">
+                          <td colSpan={3} className="py-2 px-2.5 text-xs font-black">TOTAL NET AMOUNT SETTLED (100% Cleared)</td>
+                          <td className="py-2 px-2.5 text-right text-sm font-black text-emerald-800 font-mono">₹1,17,000.00</td>
+                        </tr>
+                        <tr className="bg-slate-50 text-slate-600 font-bold border-t border-slate-200">
+                          <td colSpan={3} className="py-1.5 px-2.5 text-[11px]">OUTSTANDING BALANCE DUE</td>
+                          <td className="py-1.5 px-2.5 text-right text-[11px] font-black text-emerald-700 font-mono">₹0.00 (Nil Due &bull; Settled)</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+
+                  {/* Official Certification Note */}
+                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-950 flex items-start gap-2 relative z-1">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <div className="leading-snug">
+                      <strong>Official Certification:</strong> This tax invoice is certified by Indus Limited Corporate Treasury and Directorate of Commercial Taxes, West Bengal. All contractual considerations totaling ₹1,17,000 have been cleared in full, formalizing the Tier 2 RSPD Protocol. Operator holds zero liability.
+                    </div>
+                  </div>
+
+                  {/* Signatures & Blockchain Audit Section */}
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2 border-t border-slate-200 relative z-1">
+                    <div className="flex items-center gap-2.5 font-mono text-[9px] text-slate-500 max-w-sm">
+                      <QrCode className="w-10 h-10 text-[#007a3e] shrink-0 p-0.5 bg-slate-50 rounded border border-slate-200" />
+                      <div className="flex flex-col">
+                        <span className="font-bold text-slate-700 leading-tight">Ledger Blockchain Reference</span>
+                        <span className="break-all text-[8px] text-slate-400">IL-LEDGER-HASH-7983-WB-2026-SBI-NEFT-849201948102</span>
+                        <span className="text-emerald-700 font-bold mt-0.5">SBI Bangaon NEFT Verified</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-5">
+                      {/* Signature 1 */}
+                      <div className="flex flex-col items-center text-center font-mono text-[9px]">
+                        <div className="h-8 w-24 border-b border-dashed border-slate-300 relative flex items-end justify-center">
+                          <span className="font-display text-[#007a3e]/40 text-xs italic absolute bottom-1 select-none">H. S. Indus</span>
+                          <span className="text-[9px] text-slate-600 absolute font-sans font-bold select-none">Dr. Sarah H. Lin</span>
+                        </div>
+                        <span className="text-[8px] text-slate-400 uppercase font-bold tracking-wider mt-0.5">Registrar General</span>
+                      </div>
+
+                      {/* Signature 2 */}
+                      <div className="flex flex-col items-center text-center font-mono text-[9px]">
+                        <div className="h-8 w-24 border-b border-dashed border-slate-300 relative flex items-end justify-center">
+                          <span className="font-display text-emerald-800/40 text-xs italic absolute bottom-1 select-none">P. K. Ghosh</span>
+                          <span className="text-[9px] text-slate-600 absolute font-sans font-bold select-none">Joint Commissioner</span>
+                        </div>
+                        <span className="text-[8px] text-slate-400 uppercase font-bold tracking-wider mt-0.5">Commercial Taxes WB</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 3. STICKY BOTTOM ACTION BAR (ALWAYS VISIBLE - NEVER SCROLLS AWAY) */}
+              <div className="px-4 sm:px-6 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2.5 shrink-0 no-print">
+                <div className="text-[11px] text-slate-500 font-mono truncate">
+                  Txn Ref: {tierFinalPaidId} &bull; State Bank of India, Bangaon
+                </div>
+                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                  <button
+                    type="button"
+                    onClick={handlePrintTier2Invoice}
+                    className="px-3.5 py-1.5 rounded-lg border border-slate-300 hover:bg-white text-slate-700 font-bold text-xs transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-slate-600" />
+                    <span>Print / Save PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadTier2Invoice}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#007a3e] hover:bg-[#006030] text-white font-bold text-xs transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                  >
+                    <Download className="w-3.5 h-3.5 text-white" />
+                    <span>Download</span>
+                  </button>
+                  {/* Highly visible dark close button at bottom */}
+                  <button
+                    type="button"
+                    onClick={() => setShowTier2InvoiceModal(false)}
+                    className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs active:scale-95"
+                  >
+                    <X className="w-4 h-4 text-white" />
+                    <span>Close Window</span>
+                  </button>
+                </div>
               </div>
             </motion.div>
           </div>

@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { VerifiedItem } from '../types';
 import IndiaGovEmblem from './IndiaGovEmblem';
+import { downloadGovernmentStakePdf } from '../utils/generateInvoicePdf';
 
 interface OpeningScheduleViewProps {
   selectedItem: VerifiedItem;
@@ -50,8 +51,8 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
   const companyInvestment = selectedItem.specifications['Company Investment'] || '₹7,00,00,000';
   const partnerInvestment = selectedItem.specifications['Partner Investment'] || '₹1,40,000';
 
-  // Overall Construction Progress (set to 80%)
-  const overallProgress = 80;
+  // Overall Construction Progress (set to 85%)
+  const overallProgress = 85;
 
   const constructionPhases = [
     {
@@ -65,7 +66,7 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
     {
       name: 'Central MEP, HVAC & Air Decontamination',
       category: 'Engineering',
-      progress: 85,
+      progress: 95,
       status: 'Commissioning',
       statusColor: 'text-emerald-700 bg-emerald-50 border-emerald-200',
       description: 'Chilled-water central air conditioning, dual electrostatic kitchen exhaust precipitator, high-CFM air scrubbers and carbon odor neutralizers.'
@@ -109,6 +110,14 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
       status: 'Deployment',
       statusColor: 'text-indigo-700 bg-indigo-50 border-indigo-200',
       description: 'Redundant fiber optic backbone, cloud POS terminals, 30-day 4K DVR surveillance grid, biometric staff access doors.'
+    },
+    {
+      name: 'Find Worker / Employee',
+      category: 'Workforce',
+      progress: 48,
+      status: '48% Onboarded',
+      statusColor: 'text-amber-700 bg-amber-50 border-amber-200',
+      description: 'Recruitment, background verification, and onboarding of master mixologists, culinary chefs, floor captains, and licensed security stewards.'
     }
   ];
 
@@ -218,7 +227,7 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
     {
       phase: 'Phase 4 • Months 20 – 23',
       title: 'Statutory Endorsements, Elite Staff Hiring & Management Integration',
-      status: 'Active Current Stage (80% Complete)',
+      status: 'Active Current Stage (85% Complete)',
       statusBg: 'bg-emerald-600 text-white',
       points: [
         'Formal joint inspection by State Excise, Fire Safety Directorate, and West Bengal Pollution Control Board.',
@@ -370,7 +379,7 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
                 </span>
               </div>
               <p className="leading-relaxed text-slate-300 text-xs sm:text-sm">
-                Under state commercial hospitality licensing norms and corporate regulatory governance, <strong>the opening date has not been announced yet. The date will be given when 95% of the work is completed.</strong> Currently, physical construction and fitments have achieved the <strong>80% milestone</strong>. Final dates will be gazetted after the 95% threshold is certified.
+                Under state commercial hospitality licensing norms and corporate regulatory governance, <strong>the opening date has not been announced yet. The date will be given when 95% of the work is completed.</strong> Currently, physical construction and fitments have achieved the <strong>85% milestone</strong>. Final dates will be gazetted after the 95% threshold is certified.
               </p>
             </div>
           </div>
@@ -399,12 +408,12 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
             <div className="flex flex-col items-end">
               <span className="text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Progress</span>
               <span className="text-2xl sm:text-4xl font-display font-black text-[#007a3e] tracking-tight">
-                80%
+                {overallProgress}%
               </span>
             </div>
             <div className="w-px h-9 bg-slate-200"></div>
             <div className="flex flex-col text-xs font-semibold text-slate-600 leading-tight">
-              <span className="text-emerald-700 font-bold">80% Milestone</span>
+              <span className="text-emerald-700 font-bold">{overallProgress}% Milestone</span>
               <span className="text-slate-400 font-normal text-[11px]">Phase 4 Active</span>
             </div>
           </div>
@@ -438,7 +447,7 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
 
           <div className="flex flex-wrap justify-between items-center gap-2 text-[11px] font-bold text-slate-500 px-1">
             <span className="flex items-center gap-1 text-emerald-700">
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Current Work: 80% Complete
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Current Work: {overallProgress}% Complete
             </span>
             <span className="font-mono text-amber-800 font-extrabold bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-300/80 flex items-center gap-1.5 shadow-2xs">
               <Calendar className="w-3.5 h-3.5 text-amber-600 shrink-0" />
@@ -855,23 +864,41 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
               ))}
             </div>
 
-            {/* Company & Agreement Holder Mutual Obligations Card */}
+            {/* Government Stake IN Certified Card */}
             <div className="p-6 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-950 text-white border border-slate-800 flex flex-col gap-4 shadow-xl">
-              <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-4">
-                <div className="flex items-center gap-3">
-                  <IndiaGovEmblem className="w-8 h-8 text-amber-400" />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
+                <div className="flex items-center gap-3.5">
+                  <div className="p-2 rounded-xl bg-white/95 border border-white/20 shrink-0 shadow-xs">
+                    <IndiaGovEmblem size="sm" showText={false} />
+                  </div>
                   <div>
-                    <h4 className="font-display font-bold text-base sm:text-lg text-white">
-                      Mutual Statutory Covenants • Indus Limited & Agreement Holder
-                    </h4>
-                    <span className="text-xs text-slate-400">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="font-display font-bold text-base sm:text-lg text-white">
+                        Government Stake IN
+                      </h4>
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center gap-1">
+                        <BadgeCheck className="w-3 h-3 text-emerald-400" />
+                        Certified
+                      </span>
+                    </div>
+                    <span className="text-xs text-slate-400 block mt-0.5">
                       Executed under the Indian Contract Act & State Licensing Regulations
                     </span>
                   </div>
                 </div>
-                <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                  Legally Binding
-                </span>
+                <div className="flex items-center gap-2.5 flex-wrap self-start sm:self-auto shrink-0">
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                    Legally Binding
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void downloadGovernmentStakePdf({ partnerName, partnerId })}
+                    className="px-3.5 py-1.5 rounded-xl bg-[#007a3e] hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Certified PDF</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm text-slate-300">
