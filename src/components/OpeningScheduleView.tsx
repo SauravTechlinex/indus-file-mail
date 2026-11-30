@@ -865,15 +865,20 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
             </div>
 
             {/* Government Stake IN Certified Card */}
-            <div className="p-6 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-950 text-white border border-slate-800 flex flex-col gap-4 shadow-xl">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
+            <div className="relative overflow-hidden p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-slate-900 via-[#0b1322] to-slate-950 text-white border border-emerald-500/20 flex flex-col gap-5 shadow-2xl">
+              {/* Subtle Sovereign Top Accent Bar */}
+              <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-500 via-emerald-500 to-teal-400" />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4 pt-1">
                 <div className="flex items-center gap-3.5">
-                  <div className="p-2 rounded-xl bg-white/95 border border-white/20 shrink-0 shadow-xs">
+                  <div className="p-2 rounded-xl bg-white/95 border border-amber-200/60 shrink-0 shadow-sm ring-2 ring-emerald-500/20">
                     <IndiaGovEmblem size="sm" showText={false} />
                   </div>
                   <div>
+                    <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300/90 block mb-0.5">
+                      Official Statutory Covenant
+                    </span>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h4 className="font-display font-bold text-base sm:text-lg text-white">
+                      <h4 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
                         Government Stake IN
                       </h4>
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center gap-1">
@@ -882,18 +887,18 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
                       </span>
                     </div>
                     <span className="text-xs text-slate-400 block mt-0.5">
-                      Executed under the Indian Contract Act & State Licensing Regulations
+                      Executed under the Indian Contract Act &amp; State Licensing Regulations
                     </span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5 flex-wrap self-start sm:self-auto shrink-0">
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
                     Legally Binding
                   </span>
                   <button
                     type="button"
                     onClick={() => void downloadGovernmentStakePdf({ partnerName, partnerId })}
-                    className="px-3.5 py-1.5 rounded-xl bg-[#007a3e] hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#007a3e] to-emerald-600 hover:from-emerald-700 hover:to-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-950/50 border border-emerald-400/20 transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Download Certified PDF</span>
@@ -902,7 +907,7 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm text-slate-300">
-                <div className="p-4 rounded-xl bg-white/5 border border-white/10 flex flex-col gap-1.5">
+                <div className="p-4 rounded-xl bg-white/[0.04] border border-white/10 border-t-2 border-t-emerald-500/70 flex flex-col gap-1.5">
                   <span className="font-bold text-white flex items-center gap-1.5">
                     <Building2 className="w-4 h-4 text-emerald-400 shrink-0" />
                     Indus Limited (Operating Entity)
@@ -911,7 +916,7 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
                     Responsible for financing the ₹7,00,00,000 capital expenditure, delivering heavy engineering works, deploying certified commercial kitchen infrastructure, procuring acoustic insulation systems, and executing structural stability certifications.
                   </p>
                 </div>
-                <div className="p-4 rounded-xl bg-white/5 border border-white/10 flex flex-col gap-1.5">
+                <div className="p-4 rounded-xl bg-white/[0.04] border border-white/10 border-t-2 border-t-amber-400/70 flex flex-col gap-1.5">
                   <span className="font-bold text-white flex items-center gap-1.5">
                     <BadgeCheck className="w-4 h-4 text-emerald-400" />
                     {partnerName} (Agreement Holder • ID: {partnerId})
@@ -922,7 +927,7 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-400/20 text-xs text-amber-200 flex items-center gap-3">
+              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-400/25 text-xs text-amber-200 flex items-center gap-3">
                 <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0" />
                 <span>
                   <strong>Strict Compliance Rule:</strong> Neither entity may deviate from government licensing guidelines. Any non-compliance halts project commissioning immediately until state rectification notices are formally satisfied.

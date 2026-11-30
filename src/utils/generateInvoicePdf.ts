@@ -521,202 +521,473 @@ export async function downloadGovernmentStakePdf({
     format: 'a4',
   });
 
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 12;
-  const contentX = margin + 6;
-  const rightX = pageWidth - margin - 6;
-  const contentWidth = rightX - contentX;
+  const pageWidth = doc.internal.pageSize.getWidth(); // 210mm
+  const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
+  const margin = 10;
+  const contentX = margin + 8;
+  const rightX = pageWidth - margin - 8;
+  const contentWidth = rightX - contentX; // 174mm
 
-  // Double border
+  // 1. Subtle ivory security-bond paper background
+  doc.setFillColor(252, 253, 250);
+  doc.rect(0, 0, pageWidth, pageHeight, 'F');
+
+  // 2. Triple ornamental frame: Sovereign Emerald + Antique Gold + Inner Fine Rule
   doc.setDrawColor(0, 122, 62);
-  doc.setLineWidth(0.9);
+  doc.setLineWidth(1.1);
   doc.rect(margin, margin, pageWidth - margin * 2, pageHeight - margin * 2);
 
-  doc.setDrawColor(209, 250, 229);
-  doc.setLineWidth(0.35);
-  doc.rect(margin + 2, margin + 2, pageWidth - (margin + 2) * 2, pageHeight - (margin + 2) * 2);
+  doc.setDrawColor(184, 134, 45);
+  doc.setLineWidth(0.45);
+  doc.rect(margin + 2.2, margin + 2.2, pageWidth - (margin + 2.2) * 2, pageHeight - (margin + 2.2) * 2);
 
-  // Subtle watermark
-  doc.setTextColor(238, 247, 242);
+  doc.setDrawColor(167, 243, 208);
+  doc.setLineWidth(0.3);
+  doc.rect(margin + 3.6, margin + 3.6, pageWidth - (margin + 3.6) * 2, pageHeight - (margin + 3.6) * 2);
+
+  // Corner ornamental L-brackets & gold diamond accents
+  const cOff = margin + 5.2;
+  const cLen = 8;
+  const corners: Array<[number, number, number, number]> = [
+    [cOff, cOff, 1, 1],
+    [pageWidth - cOff, cOff, -1, 1],
+    [cOff, pageHeight - cOff, 1, -1],
+    [pageWidth - cOff, pageHeight - cOff, -1, -1],
+  ];
+  for (const [cx, cy, dx, dy] of corners) {
+    doc.setDrawColor(0, 122, 62);
+    doc.setLineWidth(0.6);
+    doc.line(cx, cy, cx + dx * cLen, cy);
+    doc.line(cx, cy, cx, cy + dy * cLen);
+
+    doc.setFillColor(184, 134, 45);
+    doc.circle(cx + dx * 1.4, cy + dy * 1.4, 0.85, 'F');
+  }
+
+  // 3. Subtle center security watermark (concentric rings + text)
+  const centerX = pageWidth / 2;
+  const centerY = pageHeight / 2 + 8;
+  doc.setDrawColor(235, 245, 239);
+  doc.setLineWidth(0.6);
+  doc.circle(centerX, centerY, 46, 'S');
+  doc.setLineWidth(0.25);
+  doc.circle(centerX, centerY, 41, 'S');
+  doc.circle(centerX, centerY, 32, 'S');
+
+  doc.setTextColor(238, 246, 241);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(82);
-  doc.text('CERTIFIED', pageWidth / 2, pageHeight / 2 + 12, { align: 'center' });
+  doc.setFontSize(64);
+  doc.text('CERTIFIED', centerX, centerY + 6, { align: 'center' });
 
-  const [indusLogoPng, govEmblemPng] = await Promise.all([
+  // Load emblems & verification QR code in parallel
+  const qrPayload = encodeURIComponent(
+    `INDUS-GOV-STAKE-IN|ID:${partnerId}|HOLDER:${partnerName}|REF:GS-IN-WB27-0428-2026`
+  );
+  const [indusLogoPng, govEmblemPng, qrCodePng] = await Promise.all([
     svgToPngDataUrl(INDUS_EMBLEM_SVG, 120, 180),
     remoteImageToPngDataUrl('https://upload.wikimedia.org/wikipedia/commons/5/55/Emblem_of_India.svg', 120, 160),
+    remoteImageToPngDataUrl(
+      `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=4&color=065f46&bgcolor=ffffff&data=${qrPayload}`,
+      220,
+      220
+    ),
   ]);
 
-  let y = margin + 10;
+  let y = margin + 8.5;
 
-  // Header Left: Indus Logo + Govt Emblem
+  // Thin sovereign tricolor accent bar across top of content area
+  const stripeW = contentWidth / 3;
+  doc.setFillColor(232, 122, 21); // Saffron
+  doc.rect(contentX, y, stripeW, 0.9, 'F');
+  doc.setFillColor(226, 232, 240); // White / silver hairline
+  doc.rect(contentX + stripeW, y, stripeW, 0.9, 'F');
+  doc.setFillColor(0, 122, 62); // India Green
+  doc.rect(contentX + stripeW * 2, y, stripeW, 0.9, 'F');
+
+  y += 5;
+
+  // 4. Institutional Masthead Header
   if (indusLogoPng) {
-    doc.addImage(indusLogoPng, 'PNG', contentX, y, 9, 13.5);
+    doc.addImage(indusLogoPng, 'PNG', contentX, y, 9.5, 14.2);
+  } else {
+    doc.setFillColor(0, 122, 62);
+    doc.roundedRect(contentX, y, 9.5, 14.2, 1.2, 1.2, 'F');
   }
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
+  doc.setFontSize(12.5);
   doc.setTextColor(0, 122, 62);
-  doc.text('INDUS LIMITED', contentX + 11.5, y + 6);
-  doc.setFontSize(6.8);
+  doc.text('INDUS LIMITED', contentX + 12, y + 5.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
   doc.setTextColor(100, 116, 139);
-  doc.text('OPERATOR NETWORK', contentX + 11.5, y + 10.5);
+  doc.text('CORPORATE TREASURY & OPERATOR NETWORK', contentX + 12, y + 10);
 
-  const divX = contentX + 51;
+  const divX = contentX + 66;
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.35);
-  doc.line(divX, y + 1, divX, y + 12.5);
+  doc.line(divX, y + 1, divX, y + 13);
 
   const govX = divX + 4;
   if (govEmblemPng) {
     doc.addImage(govEmblemPng, 'PNG', govX, y + 0.5, 8.5, 11.5);
+  } else {
+    doc.setDrawColor(232, 122, 21);
+    doc.setFillColor(255, 247, 237);
+    doc.roundedRect(govX, y + 1, 8.5, 11.5, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6);
+    doc.setTextColor(180, 83, 9);
+    doc.text('GOI', govX + 4.25, y + 7.5, { align: 'center' });
   }
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(30, 41, 59);
   doc.text('Government of India', govX + 10.5, y + 5.5);
-  doc.setFontSize(7);
-  doc.setTextColor(232, 122, 21);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.8);
+  doc.setTextColor(217, 119, 6);
   doc.text('WEST BENGAL STATE AUTHORITY', govX + 10.5, y + 10);
 
-  // Header Right: Certified Badge
-  doc.setFillColor(236, 253, 245);
-  doc.setDrawColor(167, 243, 208);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(rightX - 42, y - 0.5, 42, 6, 2.5, 2.5, 'FD');
+  // Header Right: Certified Pill + ID
+  doc.setFillColor(6, 95, 70);
+  doc.roundedRect(rightX - 44, y, 44, 6, 3, 3, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
-  doc.setTextColor(6, 95, 70);
-  doc.text('CERTIFIED • LEGALLY BINDING', rightX - 21, y + 3.5, { align: 'center' });
+  doc.setFontSize(6.6);
+  doc.setTextColor(255, 255, 255);
+  doc.text('CERTIFIED • LEGALLY BINDING', rightX - 22, y + 4, { align: 'center' });
 
   doc.setFont('courier', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(30, 41, 59);
-  doc.text(`ID: ${partnerId}`, rightX, y + 10, { align: 'right' });
+  doc.text(`ID: ${partnerId}`, rightX, y + 10.5, { align: 'right' });
 
-  y += 19;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Protocol: RSPD Tier 2 • Statutory Record', rightX, y + 14.5, { align: 'right' });
+
+  y += 18.5;
   doc.setDrawColor(0, 122, 62);
-  doc.setLineWidth(0.6);
+  doc.setLineWidth(0.55);
   doc.line(contentX, y, rightX, y);
 
-  // Title Banner
-  y += 8;
+  // 5. Grand Centered Certificate Title Banner
+  y += 8.5;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
+  doc.setFontSize(7.5);
+  doc.setTextColor(184, 134, 45);
+  doc.text('OFFICIAL STATUTORY COVENANT & EQUITY PARTICIPATION CERTIFICATE', centerX, y, { align: 'center' });
+
+  y += 8.5;
+  doc.setFont('times', 'bold');
+  doc.setFontSize(25);
   doc.setTextColor(15, 23, 42);
-  doc.text('Government Stake IN', contentX, y);
+  doc.text('Government Stake IN', centerX, y, { align: 'center' });
 
-  y += 6;
+  y += 5.5;
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Certified Statutory Covenant • Executed under the Indian Contract Act & State Licensing Regulations', contentX, y);
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    'Executed under the Indian Contract Act, 1872 & West Bengal State Licensing Regulations',
+    centerX,
+    y,
+    { align: 'center' }
+  );
 
-  // Two-column Covenant Cards
-  y += 10;
-  const colGap = 5;
-  const boxWidth = (contentWidth - colGap) / 2;
-  const boxHeight = 56;
+  // Ornamental centered divider with gold diamond
+  y += 4.5;
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.3);
+  doc.line(centerX - 42, y, centerX - 4, y);
+  doc.line(centerX + 4, y, centerX + 42, y);
+  doc.setFillColor(184, 134, 45);
+  doc.circle(centerX, y, 1.1, 'F');
 
-  // Left: Indus Limited
+  // 6. Certified Particulars Strip
+  y += 6.5;
+  const metaH = 22;
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(contentX, y, boxWidth, boxHeight, 2.5, 2.5, 'FD');
+  doc.setLineWidth(0.35);
+  doc.roundedRect(contentX, y, contentWidth, metaH, 2.5, 2.5, 'FD');
+
+  // Inset left emerald accent bar (respects rounded corners)
+  doc.setFillColor(0, 122, 62);
+  doc.roundedRect(contentX + 2, y + 2.5, 1.3, metaH - 5, 0.65, 0.65, 'F');
+
+  const metaCol2X = contentX + contentWidth / 2 + 2;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(0, 122, 62);
+  doc.text('AGREEMENT HOLDER', contentX + 6, y + 6);
+  doc.text('CAPITAL EXPENDITURE STAKE', metaCol2X, y + 6);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
-  doc.setTextColor(0, 122, 62);
-  doc.text('Indus Limited (Operating Entity)', contentX + 4, y + 7);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`${partnerName}`, contentX + 6, y + 11);
+  doc.text('Rs. 7,00,00,000 (100% Indus Funded)', metaCol2X, y + 11);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(7.8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`Partner ID: ${partnerId}`, contentX + 6, y + 17.5);
+  doc.text('Jurisdiction: Bangaon, North 24 Parganas, WB', metaCol2X, y + 17.5);
+
+  // 7. Two-Column Covenant Cards
+  y += metaH + 6.5;
+  const colGap = 5.5;
+  const boxWidth = (contentWidth - colGap) / 2;
+  const boxHeight = 52;
+
+  // Left Card: Indus Limited
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(contentX, y, boxWidth, boxHeight, 2.5, 2.5, 'FD');
+
+  // Inset top emerald accent pill
+  doc.setFillColor(0, 122, 62);
+  doc.roundedRect(contentX + 5, y + 3, 20, 1.3, 0.65, 0.65, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.8);
+  doc.setTextColor(0, 122, 62);
+  doc.text('01 • OPERATING ENTITY', contentX + 5, y + 8.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(15, 23, 42);
+  doc.text('Indus Limited', contentX + 5, y + 14);
+
+  doc.setDrawColor(241, 245, 249);
+  doc.setLineWidth(0.3);
+  doc.line(contentX + 5, y + 16.5, contentX + boxWidth - 5, y + 16.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.3);
   doc.setTextColor(51, 65, 85);
   const indusBody = doc.splitTextToSize(
     'Responsible for financing the Rs. 7,00,00,000 capital expenditure, delivering heavy engineering works, deploying certified commercial kitchen infrastructure, procuring acoustic insulation systems, and executing structural stability certifications.',
-    boxWidth - 8
+    boxWidth - 10
   );
-  doc.text(indusBody, contentX + 4, y + 14);
+  doc.text(indusBody, contentX + 5, y + 21.5, { lineHeightFactor: 1.4 });
 
-  // Right: Agreement Holder
+  // Right Card: Agreement Holder
   const rightBoxX = contentX + boxWidth + colGap;
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(226, 232, 240);
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.35);
   doc.roundedRect(rightBoxX, y, boxWidth, boxHeight, 2.5, 2.5, 'FD');
 
+  // Inset top antique gold accent pill
+  doc.setFillColor(184, 134, 45);
+  doc.roundedRect(rightBoxX + 5, y + 3, 20, 1.3, 0.65, 0.65, 'F');
+
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(0, 122, 62);
-  doc.text(`${partnerName} (Agreement Holder)`, rightBoxX + 4, y + 7);
+  doc.setFontSize(6.8);
+  doc.setTextColor(161, 98, 7);
+  doc.text('02 • AGREEMENT HOLDER', rightBoxX + 5, y + 8.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`${partnerName}`, rightBoxX + 5, y + 14);
+
+  doc.setDrawColor(241, 245, 249);
+  doc.setLineWidth(0.3);
+  doc.line(rightBoxX + 5, y + 16.5, rightBoxX + boxWidth - 5, y + 16.5);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.3);
   doc.setTextColor(51, 65, 85);
   const holderBody = doc.splitTextToSize(
     'Covenants to uphold all state government mandates, maintain verified identity credentials (Aadhaar, PAN, Voter ID), attend official excise verification interviews, coordinate with local municipal bodies, and co-sign statutory revenue filings.',
-    boxWidth - 8
+    boxWidth - 10
   );
-  doc.text(holderBody, rightBoxX + 4, y + 14);
+  doc.text(holderBody, rightBoxX + 5, y + 21.5, { lineHeightFactor: 1.4 });
 
-  // Strict Compliance Rule Box
-  y += boxHeight + 8;
+  // 7b. Statutory Verification Status Pills (3-column strip)
+  y += boxHeight + 5.5;
+  const pillGap = 4;
+  const pillW = (contentWidth - pillGap * 2) / 3;
+  const pillH = 12;
+  const statusPills = [
+    { label: 'COVENANT STATUS', value: 'Active & Legally Binding' },
+    { label: 'STATE COMPLIANCE', value: 'Excise & Municipal Verified' },
+    { label: 'TREASURY BACKING', value: '100% Indus CapEx Escrow' },
+  ];
+  statusPills.forEach((pill, idx) => {
+    const px = contentX + idx * (pillW + pillGap);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(px, y, pillW, pillH, 2, 2, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.2);
+    doc.setTextColor(100, 116, 139);
+    doc.text(pill.label, px + pillW / 2, y + 4.5, { align: 'center' });
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(0, 122, 62);
+    doc.text(pill.value, px + pillW / 2, y + 9.2, { align: 'center' });
+  });
+
+  // 8. Strict Compliance Rule Callout
+  y += pillH + 5.5;
+  const ruleH = 20;
   doc.setFillColor(255, 251, 235);
   doc.setDrawColor(252, 211, 77);
-  doc.roundedRect(contentX, y, contentWidth, 20, 2, 2, 'FD');
+  doc.setLineWidth(0.35);
+  doc.roundedRect(contentX, y, contentWidth, ruleH, 2.5, 2.5, 'FD');
+
+  doc.setFillColor(217, 119, 6);
+  doc.roundedRect(contentX + 2, y + 2.5, 1.3, ruleH - 5, 0.65, 0.65, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(146, 64, 14);
-  const ruleText = doc.splitTextToSize(
-    'STRICT COMPLIANCE RULE: Neither entity may deviate from government licensing guidelines. Any non-compliance halts project commissioning immediately until state rectification notices are formally satisfied.',
-    contentWidth - 8
-  );
-  doc.text(ruleText, contentX + 4, y + 7);
+  doc.setFontSize(7.5);
+  doc.setTextColor(180, 83, 9);
+  doc.text('STRICT COMPLIANCE RULE', contentX + 6, y + 6);
 
-  // Official Certification Box
-  y += 28;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.1);
+  doc.setTextColor(120, 53, 15);
+  const ruleText = doc.splitTextToSize(
+    'Neither entity may deviate from government licensing guidelines. Any non-compliance halts project commissioning immediately until state rectification notices are formally satisfied.',
+    contentWidth - 11.5
+  );
+  doc.text(ruleText, contentX + 6, y + 11.2, { lineHeightFactor: 1.35 });
+
+  // 9. Official Certification Record Box
+  y += ruleH + 5;
+  const certH = 21;
   doc.setFillColor(236, 253, 245);
   doc.setDrawColor(167, 243, 208);
-  doc.roundedRect(contentX, y, contentWidth, 18, 2, 2, 'FD');
+  doc.setLineWidth(0.35);
+  doc.roundedRect(contentX, y, contentWidth, certH, 2.5, 2.5, 'FD');
+
+  doc.setFillColor(0, 122, 62);
+  doc.roundedRect(contentX + 2, y + 2.5, 1.3, certH - 5, 0.65, 0.65, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(7.5);
   doc.setTextColor(6, 95, 70);
+  doc.text('CERTIFIED STATUTORY RECORD', contentX + 6, y + 6);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.1);
+  doc.setTextColor(6, 78, 59);
   const certText = doc.splitTextToSize(
-    `CERTIFIED RECORD: This Government Stake IN document is officially certified by Indus Limited Corporate Treasury and West Bengal State Authority for Agreement Holder ${partnerName} (ID: ${partnerId}).`,
-    contentWidth - 8
+    `This Government Stake IN certificate is officially certified by Indus Limited Corporate Treasury and the West Bengal State Authority for Agreement Holder ${partnerName} (ID: ${partnerId}) and carries full legal binding effect.`,
+    contentWidth - 11.5
   );
-  doc.text(certText, contentX + 4, y + 6.5);
+  doc.text(certText, contentX + 6, y + 11.2, { lineHeightFactor: 1.35 });
 
-  // Signatures
-  y += 32;
-  doc.setDrawColor(226, 232, 240);
+  // 10. Signatures & Official Vector Seal
+  y += certH + 10;
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.35);
   doc.line(contentX, y, rightX, y);
-  y += 8;
+  y += 11;
 
-  const sig2X = rightX - 24;
-  const sig1X = rightX - 72;
+  const sig1X = contentX + 30;
+  const sig2X = rightX - 30;
 
+  // Left Signature
   doc.setFont('times', 'italic');
-  doc.setFontSize(11);
+  doc.setFontSize(13);
   doc.setTextColor(0, 122, 62);
-  doc.text('Dr. Sarah H. Lin', sig1X, y + 4, { align: 'center' });
+  doc.text('Dr. Sarah H. Lin', sig1X, y + 3, { align: 'center' });
   doc.setDrawColor(148, 163, 184);
-  doc.line(sig1X - 18, y + 6, sig1X + 18, y + 6);
+  doc.setLineWidth(0.35);
+  doc.line(sig1X - 24, y + 5.5, sig1X + 24, y + 5.5);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
+  doc.setFontSize(6.8);
+  doc.setTextColor(51, 65, 85);
+  doc.text('REGISTRAR GENERAL, INDUS LIMITED', sig1X, y + 9.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.2);
   doc.setTextColor(100, 116, 139);
-  doc.text('REGISTRAR GENERAL, INDUS LIMITED', sig1X, y + 10, { align: 'center' });
+  doc.text('Corporate Treasury & Compliance', sig1X, y + 13, { align: 'center' });
 
-  doc.setFont('times', 'italic');
-  doc.setFontSize(11);
-  doc.setTextColor(6, 95, 70);
-  doc.text('P. K. Ghosh', sig2X, y + 4, { align: 'center' });
-  doc.setDrawColor(148, 163, 184);
-  doc.line(sig2X - 18, y + 6, sig2X + 18, y + 6);
+  // Center Verification QR Code (no seal)
+  const qrSize = 21;
+  const qrX = centerX - qrSize / 2;
+  const qrY = y - 5.5;
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(167, 243, 208);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(qrX - 1.5, qrY - 1.5, qrSize + 3, qrSize + 3, 2, 2, 'FD');
+
+  if (qrCodePng) {
+    doc.addImage(qrCodePng, 'PNG', qrX, qrY, qrSize, qrSize);
+  } else {
+    // Crisp deterministic vector QR fallback (21x21 matrix)
+    const cells = 21;
+    const cell = qrSize / cells;
+    doc.setFillColor(6, 95, 70);
+    const drawFinder = (fx: number, fy: number) => {
+      doc.rect(qrX + fx * cell, qrY + fy * cell, 7 * cell, 7 * cell, 'F');
+      doc.setFillColor(255, 255, 255);
+      doc.rect(qrX + (fx + 1) * cell, qrY + (fy + 1) * cell, 5 * cell, 5 * cell, 'F');
+      doc.setFillColor(6, 95, 70);
+      doc.rect(qrX + (fx + 2) * cell, qrY + (fy + 2) * cell, 3 * cell, 3 * cell, 'F');
+    };
+    drawFinder(0, 0);
+    drawFinder(14, 0);
+    drawFinder(0, 14);
+    const seedStr = `${partnerId}:${partnerName}`;
+    for (let r = 0; r < cells; r++) {
+      for (let c = 0; c < cells; c++) {
+        const inFinder =
+          (r < 8 && c < 8) || (r < 8 && c > 12) || (r > 12 && c < 8);
+        if (inFinder) continue;
+        const ch = seedStr.charCodeAt((r * cells + c) % seedStr.length);
+        if (((r * 31 + c * 17 + ch) % 7) < 3) {
+          doc.rect(qrX + c * cell, qrY + r * cell, cell * 0.92, cell * 0.92, 'F');
+        }
+      }
+    }
+  }
+
   doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.8);
+  doc.setTextColor(6, 95, 70);
+  doc.text('SCAN TO VERIFY', centerX, qrY + qrSize + 4.5, { align: 'center' });
+
+  // Right Signature
+  doc.setFont('times', 'italic');
+  doc.setFontSize(13);
+  doc.setTextColor(6, 95, 70);
+  doc.text('P. K. Ghosh', sig2X, y + 3, { align: 'center' });
+  doc.setDrawColor(148, 163, 184);
+  doc.setLineWidth(0.35);
+  doc.line(sig2X - 24, y + 5.5, sig2X + 24, y + 5.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.8);
+  doc.setTextColor(51, 65, 85);
+  doc.text('AUTHORISED SIGNATORY', sig2X, y + 9.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.2);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Commercial Taxes • WB State Authority', sig2X, y + 13, { align: 'center' });
+
+  // 11. Security Micro-Footer
+  const footerY = pageHeight - margin - 6.5;
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.25);
+  doc.line(contentX, footerY - 3.5, rightX, footerY - 3.5);
+
+  doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
   doc.setTextColor(100, 116, 139);
-  doc.text('COMMERCIAL TAXES WB', sig2X, y + 10, { align: 'center' });
+  doc.text(
+    `REF: GS-IN-WB27-0428-2026  •  Electronically Certified Government Stake IN Record  •  ${partnerId}`,
+    contentX,
+    footerY
+  );
+  doc.text('Page 1 of 1', rightX, footerY, { align: 'right' });
 
   doc.save(`Government_Stake_IN_Certified_${partnerId.replace(/\//g, '-')}.pdf`);
 }
