@@ -52,7 +52,8 @@ import { ScrollText, Download,
   TrendingUp,
   Wallet,
   History,
-  MessageSquare
+  MessageSquare,
+  Wrench
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getDeterministicItem, VerifiedItem, RouteNode } from './types';
@@ -60,6 +61,8 @@ import IndusLogo from './components/IndusLogo';
 import IndiaGovEmblem from './components/IndiaGovEmblem';
 import OpeningScheduleView from './components/OpeningScheduleView';
 import { StandbyCompaniesModal, STANDBY_COMPANIES } from './components/StandbyCompaniesModal';
+import AdminPortal, { DEFAULT_SITE_SETTINGS, SiteSettingsState } from './components/AdminPortal';
+import MaintenanceView from './components/MaintenanceView';
 import { downloadTier2InvoicePdf, downloadNocCertificatePdf } from './utils/generateInvoicePdf';
 
 declare global {
@@ -182,6 +185,65 @@ function getTitleForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?:
 }
 
 export default function App() {
+  const isAdminPath = (pathname: string) => {
+    const clean = pathname.toLowerCase().replace(/\/$/, '') || '/';
+    return clean === '/admin' || clean === '/wp-admin';
+  };
+
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return isAdminPath(window.location.pathname);
+    }
+    return false;
+  });
+
+  const [siteSettings, setSiteSettings] = useState<SiteSettingsState>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem('indus_site_settings');
+        if (raw) return { ...DEFAULT_SITE_SETTINGS, ...JSON.parse(raw) };
+      } catch {
+        // ignore
+      }
+    }
+    return DEFAULT_SITE_SETTINGS;
+  });
+
+  const handleUpdateSiteSettings = async (next: SiteSettingsState) => {
+    setSiteSettings(next);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('indus_site_settings', JSON.stringify(next));
+    }
+  };
+
+  // Sync global site settings (maintenance mode, announcements) from backend & cross-tab storage
+  useEffect(() => {
+    fetch('/api/site/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.success && data.settings) {
+          const merged = { ...DEFAULT_SITE_SETTINGS, ...data.settings };
+          setSiteSettings(merged);
+          localStorage.setItem('indus_site_settings', JSON.stringify(merged));
+        }
+      })
+      .catch(() => {
+        // offline / localStorage fallback
+      });
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'indus_site_settings' && e.newValue) {
+        try {
+          setSiteSettings({ ...DEFAULT_SITE_SETTINGS, ...JSON.parse(e.newValue) });
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
   // User Authentication States
   const [isLoggedIn, setIsLoggedIn] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -292,6 +354,9 @@ export default function App() {
     { id: 'tax', name: 'Tax Receipt', category: 'Municipal & Commercial Property Tax Receipt', last4: '6158', status: 'Active' as 'Active' | 'Revoked' },
     { id: 'pcc', name: 'PCC', category: 'Police Clearance Certificate (West Bengal Police)', last4: '8204', status: 'Active' as 'Active' | 'Revoked' },
     { id: 'gst', name: 'GST', category: 'Goods & Services Tax Registration', last4: '5942', status: 'Active' as 'Active' | 'Revoked' },
+    { id: 'kmc', name: 'Kolkata Corporation Certificate', category: 'Kolkata Municipal Corporation (KMC) Commercial Clearance', last4: '4827', status: 'Active' as 'Active' | 'Revoked' },
+    { id: 'emu', name: 'EMU Certified', category: 'Environmental & Utility Management Compliance Certification', last4: '9136', status: 'Active' as 'Active' | 'Revoked' },
+    { id: 'trade', name: 'Trade License', category: 'West Bengal Municipal Commercial Trade Authorization', last4: '6305', status: 'Active' as 'Active' | 'Revoked' },
   ]);
   const [revokeLicenseTarget, setRevokeLicenseTarget] = useState<string | null>(null);
   const [showContactModal, setShowContactModal] = useState(false);
@@ -556,6 +621,12 @@ export default function App() {
   // Listen for browser Back & Forward navigation events (popstate)
   useEffect(() => {
     const handlePopState = () => {
+      if (isAdminPath(window.location.pathname)) {
+        setIsAdminRoute(true);
+        document.title = 'Indus Limited | Admin Console';
+        return;
+      }
+      setIsAdminRoute(false);
       const state = parseStateFromPath(window.location.pathname);
       setActiveSidebarTab(state.tab);
       setPaymentSubTab(state.paymentSub);
@@ -569,7 +640,9 @@ export default function App() {
       });
     };
 
-    if (window.location.pathname === '/' || window.location.pathname === '') {
+    if (isAdminPath(window.location.pathname)) {
+      document.title = 'Indus Limited | Admin Console';
+    } else if (window.location.pathname === '/' || window.location.pathname === '') {
       window.history.replaceState({}, '', '/info');
       document.title = getTitleForState('info');
     } else {
@@ -801,8 +874,33 @@ export default function App() {
   const typeConfig = selectedItem ? getTypeBadgeStyles(selectedItem.type) : null;
   const TypeIcon = typeConfig ? typeConfig.icon : ShieldCheck;
 
+  // Separate WordPress-style Admin Portal (/admin or /wp-admin)
+  if (isAdminRoute) {
+    return (
+      <AdminPortal
+        siteSettings={siteSettings}
+        onUpdateSettings={handleUpdateSiteSettings}
+        onVisitUserSite={() => {
+          setIsAdminRoute(false);
+          window.history.pushState({}, '', '/info');
+          document.title = getTitleForState('info');
+        }}
+      />
+    );
+  }
+
+  // Site-Wide Maintenance Mode Gate (User Portal only; /admin stays accessible via direct URL)
+  if (siteSettings.maintenanceMode) {
+    return <MaintenanceView siteSettings={siteSettings} />;
+  }
+
   return (
     <div className="min-h-screen bg-[#f8fafc] text-slate-800 flex flex-col selection:bg-[#007a3e]/10 selection:text-[#007a3e]">
+      {siteSettings.announcementEnabled && siteSettings.announcementText && (
+        <div className="bg-slate-900 text-emerald-300 text-xs font-semibold py-2 px-4 text-center border-b border-emerald-900/50 relative z-30">
+          {siteSettings.announcementText}
+        </div>
+      )}
       
       {/* Decorative Brand Background Glow Overlay Pattern */}
       <div className="absolute top-0 left-0 right-0 h-[450px] bg-gradient-to-b from-[#007a3e]/5 via-transparent to-transparent pointer-events-none z-0 overflow-hidden">
@@ -4216,9 +4314,13 @@ export default function App() {
                                 <h4 className="text-base sm:text-lg font-bold text-slate-900">Contact</h4>
                               </div>
                             </div>
-                            <span className="px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold flex items-center gap-1.5 self-start sm:self-auto">
-                              <Clock className="w-3.5 h-3.5 text-amber-600" />
-                              Live Chat Box Enabling Soon
+                            <span className={`px-3 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1.5 self-start sm:self-auto ${
+                              siteSettings.liveChatEnabled
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}>
+                              <Clock className={`w-3.5 h-3.5 ${siteSettings.liveChatEnabled ? 'text-emerald-600' : 'text-amber-600'}`} />
+                              {siteSettings.liveChatEnabled ? 'Live Chat Box Active' : 'Live Chat Box Enabling Soon'}
                             </span>
                           </div>
 
@@ -4228,9 +4330,13 @@ export default function App() {
                               <MessageSquare className="w-4 h-4" />
                             </div>
                             <div className="leading-relaxed">
-                              <strong className="font-bold block text-amber-900">Live Chat Box Coming Soon</strong>
+                              <strong className="font-bold block text-amber-900">
+                                {siteSettings.liveChatEnabled ? 'Support Desk Online' : 'Live Chat Box Coming Soon'}
+                              </strong>
                               <span>
-                                The live chat box will be enabled soon. In the meantime, you can submit a complaint or report any issue using the form below.
+                                {siteSettings.liveChatEnabled
+                                  ? 'Live support is active. You can also submit a tracked complaint or report below.'
+                                  : 'The live chat box will be enabled soon. In the meantime, you can submit a complaint or report any issue using the form below.'}
                               </span>
                             </div>
                           </div>
@@ -4239,6 +4345,22 @@ export default function App() {
                             <form
                               onSubmit={(e) => {
                                 e.preventDefault();
+                                try {
+                                  const existingRaw = localStorage.getItem('indus_support_tickets');
+                                  const existing = existingRaw ? JSON.parse(existingRaw) : [];
+                                  const newTicket = {
+                                    id: `CMP-2026-WB-${Math.floor(1000 + Math.random() * 9000)}`,
+                                    operator: 'Milan Biswas (Indus@Milan@2026)',
+                                    category: securityContactCategory,
+                                    subject: securityContactSubject,
+                                    message: securityContactMessage,
+                                    status: 'Open',
+                                    createdAt: new Date().toLocaleString('en-IN'),
+                                  };
+                                  localStorage.setItem('indus_support_tickets', JSON.stringify([newTicket, ...existing]));
+                                } catch {
+                                  // ignore
+                                }
                                 setSecurityContactSubmitted(true);
                               }}
                               className="flex flex-col gap-4 text-xs"
