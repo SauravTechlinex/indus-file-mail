@@ -308,7 +308,7 @@ export default function App() {
     };
 
     void syncSiteStatus().then(() => {
-      if (isMounted) {
+      if (isMounted && !isAdminRoute) {
         statusPoll = setInterval(() => {
           void syncSiteStatus();
         }, 5000);
@@ -330,7 +330,7 @@ export default function App() {
       if (statusPoll) clearInterval(statusPoll);
       window.removeEventListener('storage', handleStorage);
     };
-  }, []);
+  }, [isAdminRoute]);
 
   // User Authentication States
   const [isLoggedIn, setIsLoggedIn] = useState(() => {

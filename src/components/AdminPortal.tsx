@@ -264,6 +264,10 @@ export default function AdminPortal({
   const [refundDraft, setRefundDraft] = useState<RefundConfig>(
     () => siteSettings.refundConfig || DEFAULT_REFUND_CONFIG
   );
+  const [refundAmountInput, setRefundAmountInput] = useState<string>(() => {
+    const amt = siteSettings.refundConfig?.refundAmount ?? 0;
+    return amt > 0 ? String(amt) : '';
+  });
 
   useEffect(() => {
     let poll: ReturnType<typeof setInterval> | null = null;
@@ -342,6 +346,9 @@ export default function AdminPortal({
     }
     if (siteSettings.refundConfig) {
       setRefundDraft(siteSettings.refundConfig);
+      setRefundAmountInput(
+        siteSettings.refundConfig.refundAmount > 0 ? String(siteSettings.refundConfig.refundAmount) : ''
+      );
     }
   }, [siteSettings]);
 
@@ -1139,7 +1146,12 @@ export default function AdminPortal({
                     <button
                       type="button"
                       onClick={async () => {
-                        const nextRefund = { ...refundDraft, refundEnabled: !refundDraft.refundEnabled };
+                        const parsedAmount = Number(refundAmountInput) || 0;
+                        const nextRefund = {
+                          ...refundDraft,
+                          refundAmount: parsedAmount,
+                          refundEnabled: !refundDraft.refundEnabled,
+                        };
                         setRefundDraft(nextRefund);
                         const nextState = { ...draftSettings, refundConfig: nextRefund };
                         setDraftSettings(nextState);
@@ -1163,11 +1175,14 @@ export default function AdminPortal({
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      const nextState = { ...draftSettings, refundConfig: refundDraft };
+                      const parsedAmount = Number(refundAmountInput) || 0;
+                      const nextRefund = { ...refundDraft, refundAmount: parsedAmount };
+                      setRefundDraft(nextRefund);
+                      const nextState = { ...draftSettings, refundConfig: nextRefund };
                       setDraftSettings(nextState);
                       await persistSettings(
                         nextState,
-                        `Updated Refund: ₹${refundDraft.refundAmount.toLocaleString('en-IN')} (${refundDraft.refundStatus})`
+                        `Updated Refund: ₹${parsedAmount.toLocaleString('en-IN')} (${nextRefund.refundStatus})`
                       );
                     }}
                     className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs"
@@ -1175,12 +1190,14 @@ export default function AdminPortal({
                     <div className="flex flex-col gap-1">
                       <label className="text-[10px] font-bold uppercase text-slate-500">Refund Amount (INR ₹)</label>
                       <input
-                        type="number"
-                        min="0"
-                        value={refundDraft.refundAmount}
-                        onChange={(e) =>
-                          setRefundDraft((prev) => ({ ...prev, refundAmount: Number(e.target.value) || 0 }))
-                        }
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Enter amount (e.g. 25000)"
+                        value={refundAmountInput}
+                        onChange={(e) => {
+                          const digitsOnly = e.target.value.replace(/[^0-9]/g, '');
+                          setRefundAmountInput(digitsOnly);
+                        }}
                         className="p-2.5 rounded-lg border border-slate-300 bg-white font-mono font-bold text-slate-900"
                       />
                     </div>
