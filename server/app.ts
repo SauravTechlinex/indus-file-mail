@@ -2,7 +2,8 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import express, { Request, Response } from 'express';
 import authRoutes from './routes/auth.js';
-import adminRoutes, { getSiteStatusHandler } from './routes/admin.js';
+import adminRoutes, { getSiteStatusHandler, submitProfileRequestHandler } from './routes/admin.js';
+import chatRoutes from './routes/chat.js';
 
 dotenv.config();
 
@@ -19,6 +20,8 @@ app.use('/auth', authRoutes);
 // Admin & Site Status routes
 app.use('/api/admin', adminRoutes);
 app.get('/api/site/status', getSiteStatusHandler);
+app.post('/api/site/profile-request', submitProfileRequestHandler);
+app.use('/api/chat', chatRoutes);
 
 // Health check endpoints
 const healthHandler = (_req: Request, res: Response) => {

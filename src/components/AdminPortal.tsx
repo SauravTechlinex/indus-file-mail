@@ -23,8 +23,79 @@ import {
   EyeOff,
   Clock,
   Check,
+  Plus,
+  Trash2,
+  Send,
+  UserCheck,
 } from 'lucide-react';
 import IndusLogo from './IndusLogo';
+import {
+  ChatAgent,
+  ChatSession,
+  CHAT_AGENTS_KEY,
+  CHAT_EVENT_NAME,
+  CHAT_SESSIONS_KEY,
+  loadChatAgents,
+  loadChatSessions,
+  saveChatAgents,
+  saveChatSessions,
+} from '../utils/chatStore';
+
+export interface ProfitStatementEntry {
+  id: string;
+  date: string;
+  txnId: string;
+  particulars: string;
+  type: 'CREDIT' | 'WITHDRAWAL';
+  method: string;
+  amount: number;
+  status: 'Settled' | 'Processing';
+}
+
+export interface OwnerProfileData {
+  name: string;
+  address: string;
+  pinCode: string;
+  email: string;
+  phone: string;
+  nominee: string;
+  nomineeRelation: string;
+}
+
+export interface ProfileUpdateRequest {
+  id: string;
+  submittedAt: string;
+  status: 'Pending Verification' | 'Verified' | 'Discrepancy Flagged';
+  proposedValues: OwnerProfileData;
+  changedFields: string[];
+  adminRemark?: string;
+}
+
+export const DEFAULT_OWNER_PROFILE: OwnerProfileData = {
+  name: 'Milan Biswas',
+  address: 'Bagangram North 24 Parganes',
+  pinCode: '743251',
+  email: '',
+  phone: '+91 9339492781',
+  nominee: 'Usha Rani Biswas',
+  nomineeRelation: 'Mother',
+};
+
+export interface RefundConfig {
+  refundEnabled: boolean;
+  refundAmount: number;
+  refundStatus: 'Initiated' | 'Processing' | 'Credit';
+  refundReference: string;
+  refundNote: string;
+}
+
+export const DEFAULT_REFUND_CONFIG: RefundConfig = {
+  refundEnabled: false,
+  refundAmount: 0,
+  refundStatus: 'Initiated',
+  refundReference: 'REF-IL-2026-WB-7983',
+  refundNote: 'Refund disbursement to registered SBI Bank Account.',
+};
 
 export interface SiteSettingsState {
   maintenanceMode: boolean;
@@ -34,6 +105,11 @@ export interface SiteSettingsState {
   announcementEnabled: boolean;
   announcementText: string;
   liveChatEnabled: boolean;
+  profitTransferEnabled: boolean;
+  profitEntries: ProfitStatementEntry[];
+  refundConfig?: RefundConfig;
+  ownerProfile?: OwnerProfileData;
+  profileUpdateRequest?: ProfileUpdateRequest | null;
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -46,7 +122,12 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsState = {
   maintenanceEta: 'Launching Very Soon',
   announcementEnabled: false,
   announcementText: 'All Tier 2 RSPD Protocol records and NOC certificates are now live.',
-  liveChatEnabled: false,
+  liveChatEnabled: true,
+  profitTransferEnabled: false,
+  profitEntries: [],
+  refundConfig: DEFAULT_REFUND_CONFIG,
+  ownerProfile: DEFAULT_OWNER_PROFILE,
+  profileUpdateRequest: null,
 };
 
 export interface AdminTicket {
@@ -66,7 +147,7 @@ interface AdminPortalProps {
   onVisitUserSite: () => void;
 }
 
-type AdminSection = 'dashboard' | 'maintenance' | 'users' | 'tickets' | 'settings' | 'logs';
+type AdminSection = 'dashboard' | 'maintenance' | 'payouts' | 'livechat' | 'users' | 'tickets' | 'settings' | 'logs';
 
 export default function AdminPortal({
   siteSettings,
@@ -98,6 +179,16 @@ export default function AdminPortal({
   const [draftSettings, setDraftSettings] = useState<SiteSettingsState>(siteSettings);
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+
+  // New Profit Credit / Withdrawal Entry Draft
+  const [newEntryType, setNewEntryType] = useState<'CREDIT' | 'WITHDRAWAL'>('CREDIT');
+  const [newEntryAmount, setNewEntryAmount] = useState('');
+  const [newEntryDate, setNewEntryDate] = useState(() =>
+    new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+  );
+  const [newEntryMethod, setNewEntryMethod] = useState('NEFT • SBI Bangaon');
+  const [newEntryParticulars, setNewEntryParticulars] = useState('Monthly Profit Share Transfer');
+  const [newEntryStatus, setNewEntryStatus] = useState<'Settled' | 'Processing'>('Settled');
 
   // Users
   const [usersList, setUsersList] = useState<
@@ -148,6 +239,97 @@ export default function AdminPortal({
     ];
   });
 
+  // Live Chat & Agent Personas
+  const [chatAgents, setChatAgents] = useState<ChatAgent[]>(() => loadChatAgents());
+  const [chatSessions, setChatSessions] = useState<ChatSession[]>(() => loadChatSessions());
+  const [selectedChatId, setSelectedChatId] = useState<string | null>(() => {
+    const loaded = loadChatSessions();
+    return loaded.length > 0 ? loaded[0].id : null;
+  });
+  const [activeAgentId, setActiveAgentId] = useState<string>(() => {
+    const loaded = loadChatAgents();
+    return loaded[0]?.id || '';
+  });
+  const [newAgentName, setNewAgentName] = useState('');
+  const [newAgentRole, setNewAgentRole] = useState('Support Desk');
+  const [adminChatReply, setAdminChatReply] = useState('');
+
+  // Owner Profile Verification & Discrepancy State
+  const [adminProfileDraft, setAdminProfileDraft] = useState<OwnerProfileData>(
+    () => siteSettings.ownerProfile || DEFAULT_OWNER_PROFILE
+  );
+  const [discrepancyRemark, setDiscrepancyRemark] = useState('');
+
+  // Refund Controls Draft
+  const [refundDraft, setRefundDraft] = useState<RefundConfig>(
+    () => siteSettings.refundConfig || DEFAULT_REFUND_CONFIG
+  );
+
+  useEffect(() => {
+    let poll: ReturnType<typeof setInterval> | null = null;
+    let isMounted = true;
+
+    const syncChat = () => {
+      setChatAgents(loadChatAgents());
+      setChatSessions(loadChatSessions());
+    };
+
+    const fetchChatFromDb = async (): Promise<boolean> => {
+      try {
+        const [agentsRes, sessionsRes] = await Promise.all([
+          fetch('/api/chat/agents'),
+          fetch('/api/chat/sessions'),
+        ]);
+        if (!agentsRes.ok || !sessionsRes.ok) {
+          if (poll) {
+            clearInterval(poll);
+            poll = null;
+          }
+          return false;
+        }
+        const [agentsData, sessionsData] = await Promise.all([
+          agentsRes.json(),
+          sessionsRes.json(),
+        ]);
+        if (isMounted && agentsData?.success && Array.isArray(agentsData.agents)) {
+          setChatAgents(agentsData.agents);
+          saveChatAgents(agentsData.agents);
+        }
+        if (isMounted && sessionsData?.success && Array.isArray(sessionsData.sessions)) {
+          setChatSessions(sessionsData.sessions);
+          saveChatSessions(sessionsData.sessions);
+        }
+        return true;
+      } catch {
+        if (poll) {
+          clearInterval(poll);
+          poll = null;
+        }
+        return false;
+      }
+    };
+
+    void fetchChatFromDb().then((ok) => {
+      if (ok && isMounted) {
+        poll = setInterval(() => {
+          void fetchChatFromDb();
+        }, 3000);
+      }
+    });
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === CHAT_AGENTS_KEY || e.key === CHAT_SESSIONS_KEY) syncChat();
+    };
+    window.addEventListener(CHAT_EVENT_NAME, syncChat);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      isMounted = false;
+      if (poll) clearInterval(poll);
+      window.removeEventListener(CHAT_EVENT_NAME, syncChat);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
+
   // Activity Log
   const [auditLogs, setAuditLogs] = useState<Array<{ time: string; action: string; actor: string }>>([
     { time: 'System Boot', action: 'Admin Console initialized (/admin)', actor: 'System' },
@@ -155,6 +337,12 @@ export default function AdminPortal({
 
   useEffect(() => {
     setDraftSettings(siteSettings);
+    if (siteSettings.ownerProfile) {
+      setAdminProfileDraft(siteSettings.ownerProfile);
+    }
+    if (siteSettings.refundConfig) {
+      setRefundDraft(siteSettings.refundConfig);
+    }
   }, [siteSettings]);
 
   const appendLog = (action: string) => {
@@ -376,6 +564,18 @@ export default function AdminPortal({
       label: 'Maintenance Mode',
       icon: Wrench,
       badge: draftSettings.maintenanceMode ? 'ON' : undefined,
+    },
+    {
+      id: 'payouts',
+      label: 'Profit & Payouts',
+      icon: IndianRupee,
+      badge: draftSettings.profitTransferEnabled ? 'LIVE' : undefined,
+    },
+    {
+      id: 'livechat',
+      label: 'Live Chat & Agents',
+      icon: MessageSquare,
+      badge: String(chatSessions.filter((c) => c.status !== 'Closed').length || chatSessions.length),
     },
     { id: 'users', label: 'Users & Operators', icon: Users, badge: String(usersList.length) },
     {
@@ -698,45 +898,1010 @@ export default function AdminPortal({
             </div>
           )}
 
-          {/* 3. USERS & OPERATORS */}
-          {activeSection === 'users' && (
-            <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs flex flex-col gap-4">
-              <div className="border-b border-slate-100 pb-4">
-                <h2 className="text-lg font-bold text-slate-900">Registered Operators</h2>
-                <p className="text-xs text-slate-500">
-                  Accounts authorized to access the Indus Operator Portal.
-                </p>
+          {/* 3. PROFIT & PAYOUTS STATEMENT CONTROL */}
+          {activeSection === 'payouts' && (() => {
+            const entries = draftSettings.profitEntries || [];
+            const totalCredited = entries
+              .filter((e) => e.type === 'CREDIT')
+              .reduce((sum, e) => sum + e.amount, 0);
+            const totalWithdrawn = entries
+              .filter((e) => e.type === 'WITHDRAWAL')
+              .reduce((sum, e) => sum + e.amount, 0);
+            const netBalance = totalCredited - totalWithdrawn;
+
+            const handleAddEntry = async (e: React.FormEvent) => {
+              e.preventDefault();
+              const parsed = Number(newEntryAmount);
+              if (!parsed || parsed <= 0) return;
+
+              const entry: ProfitStatementEntry = {
+                id: `PRF-${Date.now()}`,
+                date: newEntryDate.trim() || '17 Dec 2026',
+                txnId: `${newEntryType === 'CREDIT' ? 'CR' : 'WD'}/SBIN0000042/${Math.floor(10000000 + Math.random() * 90000000)}`,
+                particulars: newEntryParticulars.trim() || (newEntryType === 'CREDIT' ? 'Profit Share Credited' : 'Operator Withdrawal'),
+                type: newEntryType,
+                method: newEntryMethod,
+                amount: parsed,
+                status: newEntryStatus,
+              };
+
+              const nextState: SiteSettingsState = {
+                ...draftSettings,
+                profitEntries: [...entries, entry],
+              };
+              setDraftSettings(nextState);
+              setNewEntryAmount('');
+              await persistSettings(nextState, `Added ${newEntryType} entry of ₹${parsed.toLocaleString('en-IN')}`);
+            };
+
+            const handleDeleteEntry = async (id: string) => {
+              const nextState: SiteSettingsState = {
+                ...draftSettings,
+                profitEntries: entries.filter((item) => item.id !== id),
+              };
+              setDraftSettings(nextState);
+              await persistSettings(nextState, `Removed profit statement entry ${id}`);
+            };
+
+            const handleToggleProfitStatement = async () => {
+              const nextState: SiteSettingsState = {
+                ...draftSettings,
+                profitTransferEnabled: !draftSettings.profitTransferEnabled,
+              };
+              setDraftSettings(nextState);
+              await persistSettings(
+                nextState,
+                nextState.profitTransferEnabled
+                  ? 'Enabled Profit Credit & Withdrawal Statement on User Portal'
+                  : 'Hid Profit Credit & Withdrawal Statement (No Profit Transferred)'
+              );
+            };
+
+            return (
+              <div className="flex flex-col gap-5">
+                <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs flex flex-col gap-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div>
+                      <h2 className="text-lg font-bold text-slate-900">Profit Credit &amp; Withdrawal Controls</h2>
+                      <p className="text-xs text-slate-500">
+                        Control whether profit credits and withdrawals are visible on the Payment Info tab and manage statement entries.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleToggleProfitStatement}
+                      disabled={isSaving}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0 ${
+                        draftSettings.profitTransferEnabled
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          : 'bg-slate-200 hover:bg-slate-300 text-slate-800'
+                      }`}
+                    >
+                      <Power className="w-3.5 h-3.5" />
+                      <span>
+                        {draftSettings.profitTransferEnabled
+                          ? 'Statement Visible (ON)'
+                          : 'No Profit Transferred (OFF)'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Summary Stats */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 flex flex-col gap-0.5">
+                      <span className="text-[10px] font-bold uppercase text-emerald-800">Total Credited</span>
+                      <span className="text-lg font-black font-mono text-emerald-950">
+                        ₹{totalCredited.toLocaleString('en-IN')}.00
+                      </span>
+                    </div>
+                    <div className="p-4 rounded-xl bg-rose-50/70 border border-rose-200 flex flex-col gap-0.5">
+                      <span className="text-[10px] font-bold uppercase text-rose-800">Total Withdrawn</span>
+                      <span className="text-lg font-black font-mono text-rose-950">
+                        ₹{totalWithdrawn.toLocaleString('en-IN')}.00
+                      </span>
+                    </div>
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-0.5">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">Available Balance</span>
+                      <span className="text-lg font-black font-mono text-slate-900">
+                        ₹{netBalance.toLocaleString('en-IN')}.00
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Add New Entry Form */}
+                  <form onSubmit={handleAddEntry} className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-3 text-xs">
+                    <span className="font-bold text-slate-800">Add Credit / Withdrawal Entry</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <select
+                        value={newEntryType}
+                        onChange={(e) => setNewEntryType(e.target.value as 'CREDIT' | 'WITHDRAWAL')}
+                        className="p-2.5 rounded-lg border border-slate-300 bg-white font-semibold"
+                      >
+                        <option value="CREDIT">Credit (+ Profit to User)</option>
+                        <option value="WITHDRAWAL">Withdrawal (- User Payout)</option>
+                      </select>
+                      <input
+                        type="number"
+                        min="1"
+                        required
+                        value={newEntryAmount}
+                        onChange={(e) => setNewEntryAmount(e.target.value)}
+                        placeholder="Amount (INR)"
+                        className="p-2.5 rounded-lg border border-slate-300 bg-white font-mono"
+                      />
+                      <input
+                        type="text"
+                        value={newEntryDate}
+                        onChange={(e) => setNewEntryDate(e.target.value)}
+                        placeholder="Date (e.g. 17 Dec 2026)"
+                        className="p-2.5 rounded-lg border border-slate-300 bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={newEntryParticulars}
+                        onChange={(e) => setNewEntryParticulars(e.target.value)}
+                        placeholder="Particulars / Description"
+                        className="p-2.5 rounded-lg border border-slate-300 bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={newEntryMethod}
+                        onChange={(e) => setNewEntryMethod(e.target.value)}
+                        placeholder="Method (e.g. NEFT • SBI Bangaon)"
+                        className="p-2.5 rounded-lg border border-slate-300 bg-white"
+                      />
+                      <select
+                        value={newEntryStatus}
+                        onChange={(e) => setNewEntryStatus(e.target.value as 'Settled' | 'Processing')}
+                        className="p-2.5 rounded-lg border border-slate-300 bg-white font-semibold"
+                      >
+                        <option value="Settled">Settled</option>
+                        <option value="Processing">Processing</option>
+                      </select>
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={isSaving}
+                        className="px-4 py-2 rounded-lg bg-[#2271b1] hover:bg-[#135e96] text-white font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Entry</span>
+                      </button>
+                    </div>
+                  </form>
+
+                  {/* Entries List */}
+                  {entries.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
+                      No credit or withdrawal entries added yet.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+                          <tr>
+                            <th className="py-2.5 px-3">Date</th>
+                            <th className="py-2.5 px-3">Ref / UTR</th>
+                            <th className="py-2.5 px-3">Particulars</th>
+                            <th className="py-2.5 px-3">Type</th>
+                            <th className="py-2.5 px-3 text-right">Amount</th>
+                            <th className="py-2.5 px-3 text-center">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {entries.map((item) => (
+                            <tr key={item.id}>
+                              <td className="py-2.5 px-3 font-mono text-slate-700">{item.date}</td>
+                              <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600">{item.txnId}</td>
+                              <td className="py-2.5 px-3 font-semibold text-slate-900">{item.particulars}</td>
+                              <td className="py-2.5 px-3">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    item.type === 'CREDIT'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-rose-100 text-rose-800'
+                                  }`}
+                                >
+                                  {item.type}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
+                                {item.type === 'CREDIT' ? '+' : '-'} ₹{item.amount.toLocaleString('en-IN')}.00
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteEntry(item.id)}
+                                  className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  title="Delete entry"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* Refund Amount & Status Control */}
+                <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs flex flex-col gap-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div>
+                      <h2 className="text-lg font-bold text-slate-900">Refund Amount &amp; Status Control</h2>
+                      <p className="text-xs text-slate-500">
+                        Set the operator refund amount and update its status (Initiated, Processing, Credit) shown on Payment Info.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const nextRefund = { ...refundDraft, refundEnabled: !refundDraft.refundEnabled };
+                        setRefundDraft(nextRefund);
+                        const nextState = { ...draftSettings, refundConfig: nextRefund };
+                        setDraftSettings(nextState);
+                        await persistSettings(
+                          nextState,
+                          nextRefund.refundEnabled ? 'Enabled Refund Card on Payment Info' : 'Disabled Refund Card on Payment Info'
+                        );
+                      }}
+                      disabled={isSaving}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0 ${
+                        refundDraft.refundEnabled
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          : 'bg-slate-200 hover:bg-slate-300 text-slate-800'
+                      }`}
+                    >
+                      <Power className="w-3.5 h-3.5" />
+                      <span>{refundDraft.refundEnabled ? 'Refund Visible (ON)' : 'Refund Hidden (OFF)'}</span>
+                    </button>
+                  </div>
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const nextState = { ...draftSettings, refundConfig: refundDraft };
+                      setDraftSettings(nextState);
+                      await persistSettings(
+                        nextState,
+                        `Updated Refund: ₹${refundDraft.refundAmount.toLocaleString('en-IN')} (${refundDraft.refundStatus})`
+                      );
+                    }}
+                    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs"
+                  >
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-bold uppercase text-slate-500">Refund Amount (INR ₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={refundDraft.refundAmount}
+                        onChange={(e) =>
+                          setRefundDraft((prev) => ({ ...prev, refundAmount: Number(e.target.value) || 0 }))
+                        }
+                        className="p-2.5 rounded-lg border border-slate-300 bg-white font-mono font-bold text-slate-900"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-bold uppercase text-slate-500">Refund Status</label>
+                      <select
+                        value={refundDraft.refundStatus}
+                        onChange={(e) =>
+                          setRefundDraft((prev) => ({
+                            ...prev,
+                            refundStatus: e.target.value as 'Initiated' | 'Processing' | 'Credit',
+                          }))
+                        }
+                        className="p-2.5 rounded-lg border border-slate-300 bg-white font-bold text-slate-900 cursor-pointer"
+                      >
+                        <option value="Initiated">Initiated</option>
+                        <option value="Processing">Processing</option>
+                        <option value="Credit">Credit</option>
+                      </select>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-bold uppercase text-slate-500">Reference ID</label>
+                      <input
+                        type="text"
+                        value={refundDraft.refundReference}
+                        onChange={(e) =>
+                          setRefundDraft((prev) => ({ ...prev, refundReference: e.target.value }))
+                        }
+                        className="p-2.5 rounded-lg border border-slate-300 bg-white font-mono text-slate-800"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-bold uppercase text-slate-500">Remark / Note</label>
+                      <input
+                        type="text"
+                        value={refundDraft.refundNote}
+                        onChange={(e) =>
+                          setRefundDraft((prev) => ({ ...prev, refundNote: e.target.value }))
+                        }
+                        className="p-2.5 rounded-lg border border-slate-300 bg-white text-slate-800"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 lg:col-span-4 flex justify-end pt-1">
+                      <button
+                        type="submit"
+                        disabled={isSaving}
+                        className="px-5 py-2 rounded-xl bg-[#2271b1] hover:bg-[#135e96] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Save Refund Settings</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
-                      <th className="py-2.5 px-3">Name</th>
-                      <th className="py-2.5 px-3">Username / Node ID</th>
-                      <th className="py-2.5 px-3">Phone</th>
-                      <th className="py-2.5 px-3">CKYC</th>
-                      <th className="py-2.5 px-3">Active Tier</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {usersList.map((u) => (
-                      <tr key={u._id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-3 font-bold text-slate-900">{u.name}</td>
-                        <td className="py-3 px-3 font-mono text-slate-700">{u.operatorNodeId || u.username}</td>
-                        <td className="py-3 px-3 font-mono text-slate-600">{u.phone || '—'}</td>
-                        <td className="py-3 px-3 font-mono text-slate-600">{u.ckyc || '—'}</td>
-                        <td className="py-3 px-3">
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold uppercase text-[10px]">
-                            {u.activeTier || 'tier2'}
-                          </span>
-                        </td>
-                      </tr>
+            );
+          })()}
+
+          {/* 4. LIVE CHAT & ANONYMOUS AGENT PERSONAS */}
+          {activeSection === 'livechat' && (() => {
+            const activeSession = chatSessions.find((s) => s.id === selectedChatId) || chatSessions[0] || null;
+            const currentAgent = chatAgents.find((a) => a.id === activeAgentId) || chatAgents[0];
+
+            const handleCreateAgent = (e: React.FormEvent) => {
+              e.preventDefault();
+              const name = newAgentName.trim();
+              if (!name) return;
+              const created: ChatAgent = {
+                id: `agent-${Date.now()}`,
+                displayName: name,
+                roleTitle: newAgentRole.trim() || 'Support Desk',
+                createdAt: new Date().toLocaleDateString('en-IN'),
+              };
+              const nextAgents = [...chatAgents, created];
+              saveChatAgents(nextAgents);
+              setChatAgents(nextAgents);
+              setActiveAgentId(created.id);
+              setNewAgentName('');
+              appendLog(`Created chat agent persona: ${created.displayName}`);
+
+              if (adminToken && adminToken !== 'offline_admin_session') {
+                void fetch('/api/chat/agents', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${adminToken}`,
+                  },
+                  body: JSON.stringify(created),
+                }).catch(() => {});
+              }
+            };
+
+            const handleDeleteAgent = (id: string) => {
+              if (chatAgents.length <= 1) return;
+              const nextAgents = chatAgents.filter((a) => a.id !== id);
+              saveChatAgents(nextAgents);
+              setChatAgents(nextAgents);
+              if (activeAgentId === id && nextAgents[0]) {
+                setActiveAgentId(nextAgents[0].id);
+              }
+              appendLog(`Removed chat agent persona (${id})`);
+
+              if (adminToken && adminToken !== 'offline_admin_session') {
+                void fetch(`/api/chat/agents/${id}`, {
+                  method: 'DELETE',
+                  headers: { Authorization: `Bearer ${adminToken}` },
+                }).catch(() => {});
+              }
+            };
+
+            const handleAdminSendReply = (e: React.FormEvent) => {
+              e.preventDefault();
+              if (!activeSession || !currentAgent) return;
+              const text = adminChatReply.trim();
+              if (!text) return;
+
+              const now = new Date().toLocaleTimeString('en-IN', {
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+              });
+
+              const replyMsg = {
+                id: `MSG-${Date.now()}`,
+                senderType: 'agent' as const,
+                senderName: currentAgent.displayName,
+                senderRole: currentAgent.roleTitle,
+                text,
+                timestamp: now,
+              };
+
+              const updated = chatSessions.map((s) => {
+                if (s.id !== activeSession.id) return s;
+                return {
+                  ...s,
+                  status: 'Active' as const,
+                  assignedAgentId: currentAgent.id,
+                  updatedAt: now,
+                  messages: [...s.messages, replyMsg],
+                };
+              });
+
+              saveChatSessions(updated);
+              setChatSessions(updated);
+              setAdminChatReply('');
+              appendLog(`Replied to ${activeSession.id} as "${currentAgent.displayName}"`);
+
+              void fetch(`/api/chat/sessions/${activeSession.id}/messages`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  message: replyMsg,
+                  status: 'Active',
+                  assignedAgentId: currentAgent.id,
+                }),
+              }).catch(() => {});
+            };
+
+            const handleChatStatus = (id: string, status: ChatSession['status']) => {
+              const updated = chatSessions.map((s) => (s.id === id ? { ...s, status } : s));
+              saveChatSessions(updated);
+              setChatSessions(updated);
+              appendLog(`Set chat ${id} status to ${status}`);
+
+              if (adminToken && adminToken !== 'offline_admin_session') {
+                void fetch(`/api/chat/sessions/${id}`, {
+                  method: 'PATCH',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${adminToken}`,
+                  },
+                  body: JSON.stringify({ status }),
+                }).catch(() => {});
+              }
+            };
+
+            const handleDeleteChat = (id: string) => {
+              const updated = chatSessions.filter((s) => s.id !== id);
+              saveChatSessions(updated);
+              setChatSessions(updated);
+              if (selectedChatId === id) {
+                setSelectedChatId(updated[0]?.id || null);
+              }
+              appendLog(`Deleted chat session ${id}`);
+
+              if (adminToken && adminToken !== 'offline_admin_session') {
+                void fetch(`/api/chat/sessions/${id}`, {
+                  method: 'DELETE',
+                  headers: { Authorization: `Bearer ${adminToken}` },
+                }).catch(() => {});
+              }
+            };
+
+            const handleClearAllChats = () => {
+              if (chatSessions.length === 0) return;
+              saveChatSessions([]);
+              setChatSessions([]);
+              setSelectedChatId(null);
+              appendLog('Cleared all user chat history');
+
+              if (adminToken && adminToken !== 'offline_admin_session') {
+                void fetch('/api/chat/sessions', {
+                  method: 'DELETE',
+                  headers: { Authorization: `Bearer ${adminToken}` },
+                }).catch(() => {});
+              }
+            };
+
+            const handleToggleLiveChat = async () => {
+              const nextState: SiteSettingsState = {
+                ...draftSettings,
+                liveChatEnabled: !draftSettings.liveChatEnabled,
+              };
+              setDraftSettings(nextState);
+              await persistSettings(
+                nextState,
+                nextState.liveChatEnabled ? 'Enabled Live Chat on User Portal' : 'Paused Live Chat on User Portal'
+              );
+            };
+
+            return (
+              <div className="flex flex-col gap-5">
+                {/* Live Chat Master Toggle Bar */}
+                <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block text-sm">
+                      User Portal Live Chat Status
+                    </span>
+                    <span className="text-slate-500">
+                      Turn Live Chat ON so operators can select a problem and start chatting from Profile Security → Contact.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleToggleLiveChat}
+                    disabled={isSaving}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0 ${
+                      draftSettings.liveChatEnabled
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                        : 'bg-amber-500 hover:bg-amber-600 text-white'
+                    }`}
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                    <span>{draftSettings.liveChatEnabled ? 'Live Chat: ON' : 'Live Chat: PAUSED (Click to Enable)'}</span>
+                  </button>
+                </div>
+                {/* Separate Chat Users / Agent Personas Manager */}
+                <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs flex flex-col gap-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">
+                        Separate Chat Users (Agent Personas)
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Create alias support agents and reply using their name so the admin&apos;s real identity is never exposed.
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold self-start sm:self-auto">
+                      {chatAgents.length} Active Personas
+                    </span>
+                  </div>
+
+                  {/* Agent Chips */}
+                  <div className="flex flex-wrap gap-2">
+                    {chatAgents.map((agent) => (
+                      <div
+                        key={agent.id}
+                        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs ${
+                          activeAgentId === agent.id
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setActiveAgentId(agent.id)}
+                          className="flex items-center gap-1.5 font-bold cursor-pointer"
+                        >
+                          <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>{agent.displayName}</span>
+                          <span className="font-normal opacity-75">({agent.roleTitle})</span>
+                        </button>
+                        {chatAgents.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAgent(agent.id)}
+                            className="ml-1 opacity-60 hover:opacity-100 hover:text-rose-400 cursor-pointer"
+                            title="Delete agent persona"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+
+                  {/* Create New Chat User Form */}
+                  <form onSubmit={handleCreateAgent} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs pt-1">
+                    <input
+                      type="text"
+                      required
+                      value={newAgentName}
+                      onChange={(e) => setNewAgentName(e.target.value)}
+                      placeholder="New Agent Alias (e.g. Agent Kabir)"
+                      className="p-2.5 rounded-lg border border-slate-300 bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={newAgentRole}
+                      onChange={(e) => setNewAgentRole(e.target.value)}
+                      placeholder="Department / Role (e.g. Excise Desk)"
+                      className="p-2.5 rounded-lg border border-slate-300 bg-white"
+                    />
+                    <button
+                      type="submit"
+                      className="px-4 py-2.5 rounded-lg bg-[#2271b1] hover:bg-[#135e96] text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Create Chat User</span>
+                    </button>
+                  </form>
+                </div>
+
+                {/* Two-Column Live Chat Console */}
+                <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden grid grid-cols-1 lg:grid-cols-3 min-h-[420px]">
+                  {/* Left: Sessions List */}
+                  <div className="border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col">
+                    <div className="p-3.5 bg-slate-50 border-b border-slate-200 font-bold text-xs text-slate-700 flex items-center justify-between gap-2">
+                      <span>User Support Chats ({chatSessions.length})</span>
+                      {chatSessions.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleClearAllChats}
+                          className="text-[11px] font-bold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Clear History</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="divide-y divide-slate-100 overflow-y-auto max-h-[380px]">
+                      {chatSessions.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-slate-400">
+                          No user chats started yet. When an operator starts a chat from Profile Security → Contact, it will appear here.
+                        </div>
+                      ) : (
+                        chatSessions.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => setSelectedChatId(s.id)}
+                            className={`w-full p-3.5 text-left transition-colors cursor-pointer flex flex-col gap-1 ${
+                              activeSession?.id === s.id ? 'bg-blue-50/70' : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-bold text-[11px] text-slate-900">{s.id}</span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                                  s.status === 'Active'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : s.status === 'Open'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-slate-200 text-slate-600'
+                                }`}
+                              >
+                                {s.status}
+                              </span>
+                            </div>
+                            <span className="text-xs font-bold text-slate-800 truncate">{s.problemCategory}</span>
+                            <span className="text-[11px] text-slate-500 truncate">
+                              {s.messages[s.messages.length - 1]?.text || 'No messages'}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right: Active Chat Conversation */}
+                  <div className="lg:col-span-2 flex flex-col">
+                    {!activeSession ? (
+                      <div className="flex-1 flex items-center justify-center p-8 text-xs text-slate-400">
+                        Select a chat session on the left to view and reply.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="p-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs">
+                            <span className="font-bold text-slate-900">{activeSession.operatorName}</span>
+                            <span className="text-slate-400 mx-1.5">•</span>
+                            <span className="text-emerald-700 font-semibold">{activeSession.problemCategory}</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="text-slate-500 font-medium">Chatting as:</span>
+                            <select
+                              value={activeAgentId}
+                              onChange={(e) => setActiveAgentId(e.target.value)}
+                              className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-bold text-slate-800 text-xs cursor-pointer"
+                            >
+                              {chatAgents.map((a) => (
+                                <option key={a.id} value={a.id}>
+                                  {a.displayName} ({a.roleTitle})
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleChatStatus(
+                                  activeSession.id,
+                                  activeSession.status === 'Closed' ? 'Active' : 'Closed'
+                                )
+                              }
+                              className={`px-2.5 py-1 rounded-lg font-bold text-xs border cursor-pointer transition-colors ${
+                                activeSession.status === 'Closed'
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                                  : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                              }`}
+                            >
+                              {activeSession.status === 'Closed' ? 'Reopen Chat' : 'Close Chat'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteChat(activeSession.id)}
+                              className="px-2.5 py-1 rounded-lg font-bold text-xs bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer flex items-center gap-1"
+                              title="Delete this chat history"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex-1 p-4 bg-slate-50/40 overflow-y-auto max-h-[300px] flex flex-col gap-3">
+                          {activeSession.messages.map((msg) => {
+                            const isAgent = msg.senderType === 'agent';
+                            return (
+                              <div
+                                key={msg.id}
+                                className={`flex flex-col max-w-[80%] ${
+                                  isAgent ? 'self-end items-end' : 'self-start items-start'
+                                }`}
+                              >
+                                <span className="text-[10px] font-bold text-slate-500 mb-0.5 px-1">
+                                  {msg.senderName} {msg.senderRole ? `(${msg.senderRole})` : ''} • {msg.timestamp}
+                                </span>
+                                <div
+                                  className={`px-3.5 py-2 rounded-2xl text-xs leading-relaxed ${
+                                    isAgent
+                                      ? 'bg-[#2271b1] text-white rounded-tr-xs'
+                                      : 'bg-white border border-slate-200 text-slate-800 rounded-tl-xs'
+                                  }`}
+                                >
+                                  {msg.text}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <form
+                          onSubmit={handleAdminSendReply}
+                          className="p-3 border-t border-slate-200 bg-white flex items-center gap-2"
+                        >
+                          <input
+                            type="text"
+                            value={adminChatReply}
+                            onChange={(e) => setAdminChatReply(e.target.value)}
+                            placeholder={`Reply as ${currentAgent?.displayName || 'Support Agent'}...`}
+                            className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#2271b1]"
+                          />
+                          <button
+                            type="submit"
+                            className="px-4 py-2 rounded-xl bg-[#2271b1] hover:bg-[#135e96] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>Send Reply</span>
+                          </button>
+                        </form>
+                      </>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
+
+          {/* 5. USERS & OPERATORS */}
+          {activeSection === 'users' && (() => {
+            const currentVerified = draftSettings.ownerProfile || DEFAULT_OWNER_PROFILE;
+            const pendingReq = draftSettings.profileUpdateRequest;
+            const fieldLabels: Array<{ key: keyof OwnerProfileData; label: string }> = [
+              { key: 'name', label: 'Name' },
+              { key: 'address', label: 'Address' },
+              { key: 'pinCode', label: 'Pin Code' },
+              { key: 'email', label: 'Email' },
+              { key: 'phone', label: 'Phone Number' },
+              { key: 'nominee', label: 'Nominee' },
+              { key: 'nomineeRelation', label: 'Relationship of Nominee' },
+            ];
+
+            const handleApproveProfileUpdate = async () => {
+              if (!pendingReq) return;
+              const nextState: SiteSettingsState = {
+                ...draftSettings,
+                ownerProfile: pendingReq.proposedValues,
+                profileUpdateRequest: {
+                  ...pendingReq,
+                  status: 'Verified',
+                  adminRemark: discrepancyRemark.trim() || 'All updated details verified by Admin.',
+                },
+              };
+              setDraftSettings(nextState);
+              setAdminProfileDraft(pendingReq.proposedValues);
+              setDiscrepancyRemark('');
+              await persistSettings(nextState, 'Verified and applied operator profile update');
+            };
+
+            const handleFlagDiscrepancy = async () => {
+              if (!pendingReq) return;
+              const nextState: SiteSettingsState = {
+                ...draftSettings,
+                profileUpdateRequest: {
+                  ...pendingReq,
+                  status: 'Discrepancy Flagged',
+                  adminRemark:
+                    discrepancyRemark.trim() ||
+                    'Discrepancy detected between submitted details and official KYC records.',
+                },
+              };
+              setDraftSettings(nextState);
+              setDiscrepancyRemark('');
+              await persistSettings(nextState, 'Flagged discrepancy on operator profile edit');
+            };
+
+            const handleAdminDirectProfileSave = async (e: React.FormEvent) => {
+              e.preventDefault();
+              const nextState: SiteSettingsState = {
+                ...draftSettings,
+                ownerProfile: adminProfileDraft,
+              };
+              setDraftSettings(nextState);
+              await persistSettings(nextState, 'Admin directly updated verified owner details');
+            };
+
+            return (
+              <div className="flex flex-col gap-5">
+                {/* Profile Verification & Discrepancy Review */}
+                {pendingReq && (
+                  <div className="bg-white rounded-xl border-2 border-amber-300 p-6 shadow-2xs flex flex-col gap-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                      <div>
+                        <h2 className="text-base font-bold text-slate-900">
+                          Operator Profile Edit — Verification &amp; Discrepancy Check
+                        </h2>
+                        <p className="text-xs text-slate-500">
+                          Submitted at {pendingReq.submittedAt} &bull; Status:{' '}
+                          <strong className="text-slate-800">{pendingReq.status}</strong>
+                        </p>
+                      </div>
+                      <span
+                        className={`px-3 py-1 rounded-full text-[11px] font-bold self-start sm:self-auto ${
+                          pendingReq.status === 'Verified'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : pendingReq.status === 'Discrepancy Flagged'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {pendingReq.status}
+                      </span>
+                    </div>
+
+                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+                          <tr>
+                            <th className="py-2.5 px-3">Field</th>
+                            <th className="py-2.5 px-3">Current Verified</th>
+                            <th className="py-2.5 px-3">User Submitted</th>
+                            <th className="py-2.5 px-3">Match / Discrepancy</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {fieldLabels.map(({ key, label }) => {
+                            const prevVal = currentVerified[key];
+                            const nextVal = pendingReq.proposedValues[key];
+                            const isChanged = prevVal !== nextVal;
+                            return (
+                              <tr key={key} className={isChanged ? 'bg-amber-50/50' : ''}>
+                                <td className="py-2.5 px-3 font-bold text-slate-700">{label}</td>
+                                <td className="py-2.5 px-3 text-slate-600">{prevVal}</td>
+                                <td className="py-2.5 px-3 font-semibold text-slate-900">{nextVal}</td>
+                                <td className="py-2.5 px-3">
+                                  {isChanged ? (
+                                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px]">
+                                      Changed / Review
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold text-[10px]">
+                                      Matched
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+                      <input
+                        type="text"
+                        value={discrepancyRemark}
+                        onChange={(e) => setDiscrepancyRemark(e.target.value)}
+                        placeholder="Optional verification remark or discrepancy reason..."
+                        className="flex-1 p-2.5 rounded-xl border border-slate-300 text-xs"
+                      />
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleApproveProfileUpdate}
+                          disabled={isSaving}
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
+                        >
+                          Verify &amp; Update
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleFlagDiscrepancy}
+                          disabled={isSaving}
+                          className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs cursor-pointer"
+                        >
+                          Flag Discrepancy
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Direct Admin Owner Details Editor */}
+                <form
+                  onSubmit={handleAdminDirectProfileSave}
+                  className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs flex flex-col gap-4"
+                >
+                  <div className="border-b border-slate-100 pb-3">
+                    <h2 className="text-base font-bold text-slate-900">
+                      Admin Owner Details Editor (Direct Update)
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Directly update verified operator details displayed on Profile Security.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                    {fieldLabels.map(({ key, label }) => (
+                      <div key={key} className="flex flex-col gap-1">
+                        <label className="text-[10px] font-bold uppercase text-slate-500">{label}</label>
+                        <input
+                          type="text"
+                          value={adminProfileDraft[key]}
+                          onChange={(e) =>
+                            setAdminProfileDraft((prev) => ({ ...prev, [key]: e.target.value }))
+                          }
+                          className="p-2.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-medium"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={isSaving}
+                      className="px-4 py-2 rounded-xl bg-[#2271b1] hover:bg-[#135e96] text-white font-bold text-xs cursor-pointer"
+                    >
+                      Save Verified Details
+                    </button>
+                  </div>
+                </form>
+
+                {/* Registered Operators Table */}
+                <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs flex flex-col gap-4">
+                  <div className="border-b border-slate-100 pb-4">
+                    <h2 className="text-lg font-bold text-slate-900">Registered Operators</h2>
+                    <p className="text-xs text-slate-500">
+                      Accounts authorized to access the Indus Operator Portal.
+                    </p>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+                          <th className="py-2.5 px-3">Name</th>
+                          <th className="py-2.5 px-3">Username / Node ID</th>
+                          <th className="py-2.5 px-3">Phone</th>
+                          <th className="py-2.5 px-3">CKYC</th>
+                          <th className="py-2.5 px-3">Active Tier</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {usersList.map((u) => (
+                          <tr key={u._id} className="hover:bg-slate-50/70">
+                            <td className="py-3 px-3 font-bold text-slate-900">{u.name}</td>
+                            <td className="py-3 px-3 font-mono text-slate-700">{u.operatorNodeId || u.username}</td>
+                            <td className="py-3 px-3 font-mono text-slate-600">{u.phone || '—'}</td>
+                            <td className="py-3 px-3 font-mono text-slate-600">{u.ckyc || '—'}</td>
+                            <td className="py-3 px-3">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold uppercase text-[10px]">
+                                {u.activeTier || 'tier2'}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* 4. COMPLAINTS & SUPPORT TICKETS */}
           {activeSection === 'tickets' && (

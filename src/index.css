@@ -108,3 +108,22 @@ body {
     break-inside: avoid !important;
   }
 }
+
+@keyframes indus-ticker-scroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-indus-ticker {
+  display: inline-flex;
+  white-space: nowrap;
+  animation: indus-ticker-scroll 34s linear infinite;
+}
+
+.animate-indus-ticker:hover {
+  animation-play-state: paused;
+}

@@ -53,16 +53,27 @@ import { ScrollText, Download,
   Wallet,
   History,
   MessageSquare,
-  Wrench
+  Wrench,
+  Pencil,
+  MapPin
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getDeterministicItem, VerifiedItem, RouteNode } from './types';
 import IndusLogo from './components/IndusLogo';
 import IndiaGovEmblem from './components/IndiaGovEmblem';
 import OpeningScheduleView from './components/OpeningScheduleView';
+import MilestonesView from './components/MilestonesView';
 import { StandbyCompaniesModal, STANDBY_COMPANIES } from './components/StandbyCompaniesModal';
-import AdminPortal, { DEFAULT_SITE_SETTINGS, SiteSettingsState } from './components/AdminPortal';
+import AdminPortal, {
+  DEFAULT_OWNER_PROFILE,
+  DEFAULT_REFUND_CONFIG,
+  DEFAULT_SITE_SETTINGS,
+  OwnerProfileData,
+  ProfileUpdateRequest,
+  SiteSettingsState,
+} from './components/AdminPortal';
 import MaintenanceView from './components/MaintenanceView';
+import LiveChatWidget, { isWithinLiveChatHours } from './components/LiveChatWidget';
 import { downloadTier2InvoicePdf, downloadNocCertificatePdf } from './utils/generateInvoicePdf';
 
 declare global {
@@ -73,7 +84,7 @@ declare global {
 
 
 type SidebarTab = 'info' | 'cryptography' | 'routing' | 'document' | 'payments' | 'agreement' | 'license';
-type PaymentSubTab = 'info' | 'details' | 'upgrade' | 'history';
+type PaymentSubTab = 'info' | 'invoice' | 'details' | 'upgrade' | 'history';
 
 interface RouteState {
   tab: SidebarTab;
@@ -81,11 +92,15 @@ interface RouteState {
   showRevokeModal: boolean;
   showCertificate: boolean;
   showOpeningSchedule?: boolean;
+  showMilestones?: boolean;
 }
 
 function parseStateFromPath(pathname: string): RouteState {
   const path = pathname.toLowerCase().replace(/\/$/, '') || '/';
   
+  if (path === '/milestones' || path === '/view-milestone' || path === '/milestone') {
+    return { tab: 'info', paymentSub: 'info', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false, showMilestones: true };
+  }
   if (path === '/estimated-opening' || path === '/opening-schedule' || path === '/construction-status') {
     return { tab: 'info', paymentSub: 'info', showRevokeModal: false, showCertificate: false, showOpeningSchedule: true };
   }
@@ -106,6 +121,9 @@ function parseStateFromPath(pathname: string): RouteState {
   }
   if (path === '/team') {
     return { tab: 'info', paymentSub: 'info', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
+  }
+  if (path === '/payments/invoice' || path === '/payments/invoices') {
+    return { tab: 'payments', paymentSub: 'invoice', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
   }
   if (path === '/payments/history' || path === '/payments/payment-history') {
     return { tab: 'payments', paymentSub: 'history', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
@@ -128,7 +146,8 @@ function parseStateFromPath(pathname: string): RouteState {
   return { tab: 'info', paymentSub: 'info', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
 }
 
-function getPathForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: { revokeModal?: boolean; certificateView?: boolean; openingSchedule?: boolean }): string {
+function getPathForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: { revokeModal?: boolean; certificateView?: boolean; openingSchedule?: boolean; milestones?: boolean }): string {
+  if (options?.milestones) return '/milestones';
   if (options?.revokeModal) return '/revoke-contract';
   if (options?.certificateView) return '/document/certificate';
   if (options?.openingSchedule) return '/estimated-opening';
@@ -143,6 +162,7 @@ function getPathForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: 
     case 'license':
       return '/license';
     case 'payments':
+      if (paymentSub === 'invoice') return '/payments/invoice';
       if (paymentSub === 'history') return '/payments/history';
       if (paymentSub === 'details') return '/payments/details';
       if (paymentSub === 'upgrade') return '/payments/upgrade';
@@ -156,7 +176,8 @@ function getPathForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: 
   }
 }
 
-function getTitleForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: { revokeModal?: boolean; certificateView?: boolean; openingSchedule?: boolean }): string {
+function getTitleForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: { revokeModal?: boolean; certificateView?: boolean; openingSchedule?: boolean; milestones?: boolean }): string {
+  if (options?.milestones) return 'Indus Limited | Project Milestones - Access Portal';
   if (options?.revokeModal) return 'Indus Limited | Revoke Contract - Access Portal';
   if (options?.certificateView) return 'Indus Limited | Certificate Warrant - Access Portal';
   if (options?.openingSchedule) return 'Indus Limited | Construction Status & Opening Roadmap - Access Portal';
@@ -171,6 +192,7 @@ function getTitleForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?:
     case 'license':
       return 'Indus Limited | Commercial License Assessment - Access Portal';
     case 'payments':
+      if (paymentSub === 'invoice') return 'Indus Limited | Invoices & NOC - Access Portal';
       if (paymentSub === 'history') return 'Indus Limited | Payment History - Access Portal';
       if (paymentSub === 'details') return 'Indus Limited | Payment Details - Access Portal';
       if (paymentSub === 'upgrade') return 'Indus Limited | Upgrade Tier - Access Portal';
@@ -184,7 +206,47 @@ function getTitleForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?:
   }
 }
 
+const INDIAN_STATES = [
+  'Andhra Pradesh',
+  'Arunachal Pradesh',
+  'Assam',
+  'Bihar',
+  'Chhattisgarh',
+  'Goa',
+  'Gujarat',
+  'Haryana',
+  'Himachal Pradesh',
+  'Jharkhand',
+  'Karnataka',
+  'Kerala',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Odisha',
+  'Punjab',
+  'Rajasthan',
+  'Sikkim',
+  'Tamil Nadu',
+  'Telangana',
+  'Tripura',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal',
+  'Andaman and Nicobar Islands',
+  'Chandigarh',
+  'Dadra and Nagar Haveli and Daman and Diu',
+  'Delhi',
+  'Jammu and Kashmir',
+  'Ladakh',
+  'Lakshadweep',
+  'Puducherry',
+];
+
 export default function App() {
+  const [selectedState, setSelectedState] = useState<string>('West Bengal');
   const isAdminPath = (pathname: string) => {
     const clean = pathname.toLowerCase().replace(/\/$/, '') || '/';
     return clean === '/admin' || clean === '/wp-admin';
@@ -216,20 +278,42 @@ export default function App() {
     }
   };
 
-  // Sync global site settings (maintenance mode, announcements) from backend & cross-tab storage
+  // Sync global site settings (maintenance mode, announcements, live chat) from backend & cross-tab storage
   useEffect(() => {
-    fetch('/api/site/status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.success && data.settings) {
+    let statusPoll: ReturnType<typeof setInterval> | null = null;
+    let isMounted = true;
+
+    const syncSiteStatus = async () => {
+      try {
+        const res = await fetch('/api/site/status');
+        if (!res.ok) {
+          if (statusPoll) {
+            clearInterval(statusPoll);
+            statusPoll = null;
+          }
+          return;
+        }
+        const data = await res.json();
+        if (isMounted && data?.success && data.settings) {
           const merged = { ...DEFAULT_SITE_SETTINGS, ...data.settings };
           setSiteSettings(merged);
           localStorage.setItem('indus_site_settings', JSON.stringify(merged));
         }
-      })
-      .catch(() => {
-        // offline / localStorage fallback
-      });
+      } catch {
+        if (statusPoll) {
+          clearInterval(statusPoll);
+          statusPoll = null;
+        }
+      }
+    };
+
+    void syncSiteStatus().then(() => {
+      if (isMounted) {
+        statusPoll = setInterval(() => {
+          void syncSiteStatus();
+        }, 5000);
+      }
+    });
 
     const handleStorage = (e: StorageEvent) => {
       if (e.key === 'indus_site_settings' && e.newValue) {
@@ -241,7 +325,11 @@ export default function App() {
       }
     };
     window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
+    return () => {
+      isMounted = false;
+      if (statusPoll) clearInterval(statusPoll);
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
 
   // User Authentication States
@@ -264,6 +352,7 @@ export default function App() {
   const [activeSidebarTab, setActiveSidebarTab] = useState<SidebarTab>(initialRoute.tab);
   const [paymentSubTab, setPaymentSubTab] = useState<PaymentSubTab>(initialRoute.paymentSub);
   const [showOpeningSchedule, setShowOpeningSchedule] = useState<boolean>(initialRoute.showOpeningSchedule || false);
+  const [showMilestones, setShowMilestones] = useState<boolean>(initialRoute.showMilestones || false);
   const [tierUpgradeSubmitted, setTierUpgradeSubmitted] = useState(true);
   const [selectedUpgradeTier, setSelectedUpgradeTier] = useState<'tier1' | 'tier2' | 'tier3'>('tier1');
   const [upgradeSubmittedTier, setUpgradeSubmittedTier] = useState<'tier1' | 'tier2' | 'tier3'>('tier1');
@@ -369,6 +458,10 @@ export default function App() {
   const [securityContactSubject, setSecurityContactSubject] = useState('');
   const [securityContactMessage, setSecurityContactMessage] = useState('');
   const [securityContactSubmitted, setSecurityContactSubmitted] = useState(false);
+  const [isEditingOwnerDetails, setIsEditingOwnerDetails] = useState(false);
+  const [ownerEditDraft, setOwnerEditDraft] = useState<OwnerProfileData>(
+    () => siteSettings.ownerProfile || DEFAULT_OWNER_PROFILE
+  );
   const [revokeSuccessMessage, setRevokeSuccessMessage] = useState(false);
   const [selectedRevokeItems, setSelectedRevokeItems] = useState<string[]>([
     'agreement_base',
@@ -469,7 +562,7 @@ export default function App() {
   const navigateTo = (
     tab: SidebarTab,
     paymentSub?: PaymentSubTab,
-    options?: { revokeModal?: boolean; certificateView?: boolean; openingSchedule?: boolean; replace?: boolean }
+    options?: { revokeModal?: boolean; certificateView?: boolean; openingSchedule?: boolean; milestones?: boolean; replace?: boolean }
   ) => {
     setActiveSidebarTab(tab);
     const effectivePaymentSub = paymentSub || (tab === 'payments' ? paymentSubTab : 'info');
@@ -486,6 +579,11 @@ export default function App() {
       setShowOpeningSchedule(options.openingSchedule);
     } else {
       setShowOpeningSchedule(false);
+    }
+    if (options?.milestones !== undefined) {
+      setShowMilestones(options.milestones);
+    } else {
+      setShowMilestones(false);
     }
 
     const targetPath = getPathForState(tab, effectivePaymentSub, options);
@@ -530,6 +628,28 @@ export default function App() {
       if (window.location.pathname !== targetPath) {
         window.history.pushState(null, '', targetPath);
       }
+    }
+  };
+
+  const openMilestonesView = () => {
+    setShowMilestones(true);
+    setShowOpeningSchedule(false);
+    if (typeof document !== 'undefined') {
+      document.title = getTitleForState(activeSidebarTab, paymentSubTab, { milestones: true });
+    }
+    if (typeof window !== 'undefined' && window.location.pathname !== '/milestones') {
+      window.history.pushState(null, '', '/milestones');
+    }
+  };
+
+  const closeMilestonesView = () => {
+    setShowMilestones(false);
+    const targetPath = getPathForState(activeSidebarTab, activeSidebarTab === 'payments' ? paymentSubTab : undefined);
+    if (typeof document !== 'undefined') {
+      document.title = getTitleForState(activeSidebarTab, paymentSubTab);
+    }
+    if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
     }
   };
 
@@ -633,10 +753,12 @@ export default function App() {
       setShowRevokeContractModal(state.showRevokeModal);
       setShowCertificateView(state.showCertificate);
       setShowOpeningSchedule(state.showOpeningSchedule || false);
+      setShowMilestones(state.showMilestones || false);
       document.title = getTitleForState(state.tab, state.paymentSub, {
         revokeModal: state.showRevokeModal,
         certificateView: state.showCertificate,
-        openingSchedule: state.showOpeningSchedule
+        openingSchedule: state.showOpeningSchedule,
+        milestones: state.showMilestones
       });
     };
 
@@ -649,7 +771,8 @@ export default function App() {
       document.title = getTitleForState(initialRoute.tab, initialRoute.paymentSub, {
         revokeModal: initialRoute.showRevokeModal,
         certificateView: initialRoute.showCertificate,
-        openingSchedule: initialRoute.showOpeningSchedule
+        openingSchedule: initialRoute.showOpeningSchedule,
+        milestones: initialRoute.showMilestones
       });
     }
 
@@ -911,16 +1034,35 @@ export default function App() {
       {/* Corporate Header Section */}
       <header className="relative w-full z-15 border-b border-slate-200 bg-white/80 backdrop-blur-md px-6 py-4" id="portal-header">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div 
-            onClick={() => navigateTo('info')}
-            className="flex items-center gap-4 sm:gap-6 flex-wrap cursor-pointer group"
-            title="Indus Limited Home"
-          >
-            {/* The brand logo with unicorn symbol & indus typography */}
-            <IndusLogo size="md" />
-            <div className="hidden min-[480px]:block h-8 w-[1px] bg-slate-200" />
-            {/* Government State Emblem Logo */}
-            <IndiaGovEmblem size="md" />
+          <div className="flex items-center gap-4 sm:gap-5 flex-wrap">
+            <div 
+              onClick={() => navigateTo('info')}
+              className="flex items-center gap-4 sm:gap-6 flex-wrap cursor-pointer group"
+              title="Indus Limited Home"
+            >
+              {/* The brand logo with unicorn symbol & indus typography */}
+              <IndusLogo size="md" />
+              <div className="hidden min-[480px]:block h-8 w-[1px] bg-slate-200" />
+              {/* Government State Emblem Logo */}
+              <IndiaGovEmblem size="md" />
+            </div>
+
+            {/* Indian State Selector Dropdown */}
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200/90 rounded-xl px-2.5 py-1.5 shadow-2xs">
+              <MapPin className="w-3.5 h-3.5 text-[#007a3e] shrink-0" />
+              <select
+                aria-label="Select State"
+                value={selectedState}
+                onChange={(e) => setSelectedState(e.target.value)}
+                className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer pr-1"
+              >
+                {INDIAN_STATES.map((stateName) => (
+                  <option key={stateName} value={stateName}>
+                    {stateName}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
           
           <nav className="flex items-center gap-2 sm:gap-6 text-xs font-mono uppercase tracking-wider text-slate-500" id="portal-navigation">
@@ -959,6 +1101,55 @@ export default function App() {
           </nav>
         </div>
       </header>
+
+      {/* Important Announcement Ticker Bar */}
+      {isLoggedIn && selectedState === 'West Bengal' && (
+        <div className="w-full bg-gradient-to-r from-slate-950 via-emerald-950 to-slate-950 text-white border-b border-emerald-800/60 px-4 sm:px-6 py-2 relative z-20 shadow-sm">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden">
+              <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wider shrink-0 flex items-center gap-1.5 shadow-2xs">
+                <Sparkles className="w-3 h-3" />
+                Important Announcement
+              </span>
+              <div className="overflow-hidden flex-1 relative">
+                <div className="animate-indus-ticker text-xs font-medium text-emerald-100 items-center gap-8">
+                  <span>
+                    <strong className="text-amber-300">Action Required:</strong> Please add your email address in Profile Security → Owner Details for official correspondence.
+                    <span className="mx-4 text-emerald-500">•</span>
+                    <strong className="text-white">West Bengal 2026 Ledger:</strong> 10 Completed &amp; 9 Pending Works across Kolkata, Diamond Harbour, Howrah, Dankuni, Dumdum, Kalyani &amp; Kachharapara.
+                  </span>
+                  <span aria-hidden="true" className="ml-8">
+                    <strong className="text-amber-300">Action Required:</strong> Please add your email address in Profile Security → Owner Details for official correspondence.
+                    <span className="mx-4 text-emerald-500">•</span>
+                    <strong className="text-white">West Bengal 2026 Ledger:</strong> 10 Completed &amp; 9 Pending Works across Kolkata, Diamond Harbour, Howrah, Dankuni, Dumdum, Kalyani &amp; Kachharapara.
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+              {!(siteSettings.ownerProfile?.email) && (
+                <button
+                  type="button"
+                  onClick={() => navigateTo('cryptography')}
+                  className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-amber-300 border border-amber-400/30 text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Add Your Email</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={openMilestonesView}
+                className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[11px] transition-all cursor-pointer flex items-center gap-1.5 shadow-sm active:scale-95"
+              >
+                <span>View Milestone</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Top Global Payment Alert Ticker (Right Below Header) */}
       {isLoggedIn && !isContractCancelled && tierInstallmentStage === 'advance_paid' && (
@@ -1207,6 +1398,28 @@ export default function App() {
 
 
           </motion.div>
+        ) : selectedState !== 'West Bengal' ? (
+          <div className="w-full max-w-2xl mx-auto my-12 bg-white rounded-3xl border border-slate-200/90 p-8 sm:p-10 shadow-sm flex flex-col items-center text-center gap-4 animate-in fade-in duration-300">
+            <div className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-200 text-slate-500 flex items-center justify-center">
+              <MapPin className="w-7 h-7" />
+            </div>
+            <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+              Selected State: {selectedState}
+            </span>
+            <h2 className="text-lg sm:text-xl font-display font-bold text-slate-900">
+              You do not have any business in this state, therefore no information is displayed.
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 max-w-md leading-relaxed">
+              All active Indus Limited contracts, commercial licenses, and payment records are registered exclusively under <strong>West Bengal</strong>.
+            </p>
+            <button
+              type="button"
+              onClick={() => setSelectedState('West Bengal')}
+              className="mt-2 px-5 py-2.5 rounded-xl bg-[#007a3e] hover:bg-[#006030] text-white font-bold text-xs shadow-sm transition-all cursor-pointer active:scale-95"
+            >
+              Switch Back to West Bengal
+            </button>
+          </div>
         ) : (
           <div className="flex flex-col md:flex-row w-full max-w-7xl mx-auto">
             {/* Premium Sidebar */}
@@ -1313,6 +1526,16 @@ export default function App() {
                       >
                         <CreditCard className="w-3.5 h-3.5 text-emerald-700" />
                         <span>Payment Info</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('payments', 'invoice')}
+                        className={`text-xs py-1.5 px-2 rounded-lg text-left transition-colors font-medium flex items-center gap-2 cursor-pointer ${
+                          paymentSubTab === 'invoice' ? 'bg-emerald-100/80 text-emerald-950 font-bold' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Receipt className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Invoice</span>
                       </button>
                       <button
                         type="button"
@@ -1519,7 +1742,9 @@ export default function App() {
 
                   {/* Tabbed Content Panel */}
                   <div className="flex flex-col gap-6">
-                    {showOpeningSchedule && selectedItem ? (
+                    {showMilestones ? (
+                      <MilestonesView onBack={closeMilestonesView} />
+                    ) : showOpeningSchedule && selectedItem ? (
                       <OpeningScheduleView
                         selectedItem={selectedItem}
                         onBack={closeOpeningSchedule}
@@ -1550,7 +1775,7 @@ export default function App() {
                                 </div>
                               </div>
 
-                              <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mt-4 pt-6 border-t border-slate-200/50">
+                              <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[1fr_1fr_1fr_1.15fr_0.75fr_1.8fr] gap-4 mt-4 pt-6 border-t border-slate-200/50">
                                 {Object.entries(selectedItem.specifications).slice(0, 4).map(([key, value], idx) => (
                                   <div key={idx} className="flex flex-col gap-1">
                                     <span className="text-xs font-medium text-slate-500">{key}</span>
@@ -1564,20 +1789,36 @@ export default function App() {
                                     <span>Tier 2</span>
                                   </span>
                                 </div>
-                                <div className="flex flex-col gap-1">
+                                <div className="flex flex-col items-start gap-1.5 min-w-0">
                                   <span className="text-xs font-medium text-slate-500">Estimated Opening Date</span>
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-sm font-bold text-slate-800">Not yet disclosed.</span>
-                                    <button
-                                      type="button"
-                                      onClick={openOpeningSchedule}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#007a3e] hover:text-emerald-800 border border-emerald-200/90 text-xs font-bold transition-all cursor-pointer shadow-2xs hover:shadow-xs active:scale-95 whitespace-nowrap"
-                                      title="Click to view explanation"
-                                    >
-                                      <span>Explanation</span>
-                                      <ArrowRight className="w-3.5 h-3.5" />
-                                    </button>
+                                  <div className="flex items-start gap-2">
+                                    <div className="relative flex items-center justify-center w-5 h-5 shrink-0 mt-0.5">
+                                      <motion.span
+                                        animate={{ scale: [1, 1.35, 1], opacity: [0.45, 0.1, 0.45] }}
+                                        transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+                                        className="absolute inset-0 rounded-full bg-amber-400/40"
+                                      />
+                                      <motion.div
+                                        animate={{ rotate: [0, 360] }}
+                                        transition={{ duration: 12, repeat: Infinity, ease: 'linear' }}
+                                        className="w-5 h-5 rounded-full bg-amber-50 border border-amber-300 text-amber-700 flex items-center justify-center relative z-10"
+                                      >
+                                        <Clock className="w-3 h-3" />
+                                      </motion.div>
+                                    </div>
+                                    <span className="text-sm font-bold text-slate-800 leading-snug">
+                                      It is estimated that the First Half will open in 2027.
+                                    </span>
                                   </div>
+                                  <button
+                                    type="button"
+                                    onClick={openOpeningSchedule}
+                                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#007a3e] hover:text-emerald-800 border border-emerald-200/90 text-xs font-bold transition-all cursor-pointer shadow-2xs hover:shadow-xs active:scale-95 whitespace-nowrap shrink-0"
+                                    title="Click to view explanation"
+                                  >
+                                    <span>Explanation</span>
+                                    <ArrowRight className="w-3.5 h-3.5" />
+                                  </button>
                                 </div>
                               </div>
                             </div>
@@ -1679,29 +1920,33 @@ export default function App() {
                                   </span>
                                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
                                     <Clock className="w-3 h-3 text-amber-700" />
-                                    Status: Processing (20%)
+                                    Status: Processing (55%)
                                   </span>
                                 </div>
                                 <h5 className="text-sm font-bold text-slate-900 mb-1">
                                   Government Court Agreement Processing
                                 </h5>
                                 <p className="text-xs text-slate-600 leading-relaxed">
-                                  The company agreement is complete. The government court agreement proceedings, notarization, stamp duty, and magistrate registration have <strong className="text-slate-900">started and are currently processing (20% complete)</strong>.
+                                  The company agreement is complete. The government court agreement proceedings, notarization, stamp duty, and magistrate registration have <strong className="text-slate-900">started and are currently processing (55% complete)</strong>.
                                 </p>
+                                <div className="mt-2.5 p-2.5 rounded-xl bg-amber-100/70 border border-amber-300/80 text-[11px] font-semibold text-amber-950 flex items-center gap-2">
+                                  <Scale className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                  <span>Remark: Court Judge signature is pending.</span>
+                                </div>
                                 <div className="mt-3 flex flex-col gap-1.5">
                                   <div className="flex items-center justify-between text-[11px] font-bold">
                                     <span className="text-slate-500">Processing Progress</span>
-                                    <span className="font-mono text-amber-800">20%</span>
+                                    <span className="font-mono text-amber-800">55%</span>
                                   </div>
                                   <div className="w-full h-2 bg-amber-100 rounded-full overflow-hidden border border-amber-200/80">
-                                    <div className="h-full bg-amber-500 rounded-full" style={{ width: '20%' }}></div>
+                                    <div className="h-full bg-amber-500 rounded-full" style={{ width: '55%' }}></div>
                                   </div>
                                 </div>
                               </div>
                               <div className="pt-3 border-t border-amber-200/60 flex items-center justify-between text-xs">
                                 <span className="text-slate-500 font-medium">Current Status:</span>
                                 <span className="font-bold text-amber-900 bg-amber-100/80 px-2.5 py-0.5 rounded-md border border-amber-300 flex items-center gap-1">
-                                  Processing • 20%
+                                  Processing • 55% (Judge Signature Pending)
                                 </span>
                               </div>
                             </div>
@@ -2172,79 +2417,321 @@ export default function App() {
                         </div>
 
                         {/* SUB-TAB 1: INFO */}
-                        {paymentSubTab === 'info' && (
-                          <div className="flex flex-col gap-6 animate-in fade-in duration-300">
-                            {/* Earning & Monthly Payout Summary Boxes */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                              {/* 1. Earnings Box */}
-                              <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col justify-between gap-4">
-                                <div className="flex items-start justify-between gap-3">
-                                  <div className="flex items-center gap-3">
-                                    <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 flex items-center justify-center shrink-0">
-                                      <TrendingUp className="w-5 h-5" />
+                        {paymentSubTab === 'info' && (() => {
+                          const profitEntries = siteSettings.profitTransferEnabled ? (siteSettings.profitEntries || []) : [];
+                          const totalCredited = profitEntries
+                            .filter((e) => e.type === 'CREDIT')
+                            .reduce((sum, e) => sum + e.amount, 0);
+                          const totalWithdrawn = profitEntries
+                            .filter((e) => e.type === 'WITHDRAWAL')
+                            .reduce((sum, e) => sum + e.amount, 0);
+                          const availableBalance = totalCredited - totalWithdrawn;
+                          const latestCredit = [...profitEntries].reverse().find((e) => e.type === 'CREDIT');
+
+                          let runningBal = 0;
+                          const statementRows = profitEntries.map((entry) => {
+                            runningBal += entry.type === 'CREDIT' ? entry.amount : -entry.amount;
+                            return { ...entry, runningBalance: runningBal };
+                          });
+
+                          return (
+                            <div className="flex flex-col gap-6 animate-in fade-in duration-300">
+                              {/* Earning & Monthly Payout Summary Boxes */}
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                {/* 1. Earnings Box */}
+                                <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col justify-between gap-4">
+                                  <div className="flex items-start justify-between gap-3">
+                                    <div className="flex items-center gap-3">
+                                      <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 flex items-center justify-center shrink-0">
+                                        <TrendingUp className="w-5 h-5" />
+                                      </div>
+                                      <div>
+                                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
+                                          Operator Revenue
+                                        </span>
+                                        <h5 className="text-sm sm:text-base font-bold text-slate-900">
+                                          Total Earnings
+                                        </h5>
+                                      </div>
                                     </div>
-                                    <div>
-                                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
-                                        Operator Revenue
-                                      </span>
-                                      <h5 className="text-sm sm:text-base font-bold text-slate-900">
-                                        Total Earnings
-                                      </h5>
-                                    </div>
+                                    <span
+                                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                                        siteSettings.profitTransferEnabled && totalCredited > 0
+                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                                      }`}
+                                    >
+                                      {siteSettings.profitTransferEnabled && totalCredited > 0 ? 'Active' : 'Not Started'}
+                                    </span>
                                   </div>
-                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
-                                    Not Started
-                                  </span>
+
+                                  <div className="flex flex-col gap-1">
+                                    <span className="text-2xl sm:text-3xl font-black font-mono text-slate-900">
+                                      {formatINR(totalCredited)}.00
+                                    </span>
+                                    <span className="text-xs font-semibold text-slate-500">
+                                      {totalCredited > 0 ? 'Total profit credited to operator' : 'No income recorded yet'}
+                                    </span>
+                                  </div>
+
+                                  <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
+                                    {totalCredited > 0
+                                      ? 'Cumulative operator profit share credited by Indus Limited Corporate Treasury.'
+                                      : 'Business operations have not started yet. Live earnings will be displayed here once the venue launches.'}
+                                  </div>
                                 </div>
 
-                                <div className="flex flex-col gap-1">
-                                  <span className="text-2xl sm:text-3xl font-black font-mono text-slate-900">
-                                    ₹0.00
-                                  </span>
-                                  <span className="text-xs font-semibold text-slate-500">
-                                    No income recorded yet
-                                  </span>
-                                </div>
+                                {/* 2. Monthly Payout Box */}
+                                <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col justify-between gap-4">
+                                  <div className="flex items-start justify-between gap-3">
+                                    <div className="flex items-center gap-3">
+                                      <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 flex items-center justify-center shrink-0">
+                                        <Wallet className="w-5 h-5" />
+                                      </div>
+                                      <div>
+                                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
+                                          Profit Transfer (SBI)
+                                        </span>
+                                        <h5 className="text-sm sm:text-base font-bold text-slate-900">
+                                          Monthly Payout
+                                        </h5>
+                                      </div>
+                                    </div>
+                                    <span
+                                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                                        siteSettings.profitTransferEnabled && latestCredit
+                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                                      }`}
+                                    >
+                                      {siteSettings.profitTransferEnabled && latestCredit ? 'Active' : 'Pre-Launch'}
+                                    </span>
+                                  </div>
 
-                                <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
-                                  Business operations have not started yet. Live earnings will be displayed here once the venue launches.
+                                  <div className="flex flex-col gap-1">
+                                    <span className="text-2xl sm:text-3xl font-black font-mono text-slate-900">
+                                      {formatINR(latestCredit ? latestCredit.amount : 0)}.00{' '}
+                                      <span className="text-xs font-medium text-slate-400">/ month</span>
+                                    </span>
+                                    <span className="text-xs font-semibold text-slate-500">
+                                      {latestCredit ? `Latest payout on ${latestCredit.date}` : 'No payout active yet'}
+                                    </span>
+                                  </div>
+
+                                  <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
+                                    {latestCredit
+                                      ? 'Disbursed directly via SBI Bank Transfer under the 70:30 profit-share agreement.'
+                                      : 'Monthly profit-share disbursements will begin automatically after commercial operations commence.'}
+                                  </div>
                                 </div>
                               </div>
 
-                              {/* 2. Monthly Payout Box */}
-                              <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col justify-between gap-4">
-                                <div className="flex items-start justify-between gap-3">
-                                  <div className="flex items-center gap-3">
-                                    <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 flex items-center justify-center shrink-0">
-                                      <Wallet className="w-5 h-5" />
+                              {/* Refund Status & Amount Card */}
+                              {(() => {
+                                const refundCfg = siteSettings.refundConfig || DEFAULT_REFUND_CONFIG;
+                                const isActiveRefund = refundCfg.refundEnabled && refundCfg.refundAmount > 0;
+                                const steps: Array<'Initiated' | 'Processing' | 'Credit'> = ['Initiated', 'Processing', 'Credit'];
+                                const activeStepIdx = steps.indexOf(refundCfg.refundStatus);
+
+                                return (
+                                  <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col gap-4">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                                      <div className="flex items-center gap-3">
+                                        <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#007a3e] border border-emerald-200 flex items-center justify-center shrink-0">
+                                          <RefreshCw className="w-5 h-5" />
+                                        </div>
+                                        <div>
+                                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 block">
+                                            Treasury Refund Desk
+                                          </span>
+                                          <h4 className="text-sm sm:text-base font-bold text-slate-900">
+                                            Refund
+                                          </h4>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-2.5 flex-wrap">
+                                        {isActiveRefund && (
+                                          <span className="text-[11px] font-mono text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
+                                            {refundCfg.refundReference}
+                                          </span>
+                                        )}
+                                        <span
+                                          className={`px-3 py-1 rounded-full text-[11px] font-extrabold border ${
+                                            !isActiveRefund
+                                              ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                              : refundCfg.refundStatus === 'Credit'
+                                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                              : refundCfg.refundStatus === 'Processing'
+                                              ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                              : 'bg-blue-50 text-blue-800 border-blue-200'
+                                          }`}
+                                        >
+                                          {isActiveRefund ? `Status: ${refundCfg.refundStatus}` : 'No Active Refund'}
+                                        </span>
+                                      </div>
                                     </div>
-                                    <div>
-                                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
-                                        Profit Transfer (SBI)
-                                      </span>
-                                      <h5 className="text-sm sm:text-base font-bold text-slate-900">
-                                        Monthly Payout
-                                      </h5>
+
+                                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                                      <div className="flex flex-col gap-1">
+                                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                          Refund Amount
+                                        </span>
+                                        <span className="text-2xl sm:text-3xl font-black font-mono text-slate-900">
+                                          {formatINR(isActiveRefund ? refundCfg.refundAmount : 0)}.00
+                                        </span>
+                                        <span className="text-xs text-slate-500">
+                                          {isActiveRefund
+                                            ? refundCfg.refundNote
+                                            : 'No refund has been initiated for your account yet.'}
+                                        </span>
+                                      </div>
+
+                                      {/* 3-Step Refund Progress Tracker: Initiated -> Processing -> Credit */}
+                                      <div className="flex items-center gap-2 sm:gap-3 bg-slate-50 border border-slate-200/80 rounded-2xl p-3 sm:px-4 shrink-0">
+                                        {steps.map((step, idx) => {
+                                          const isCompletedOrCurrent = isActiveRefund && idx <= activeStepIdx;
+                                          const isCurrent = isActiveRefund && idx === activeStepIdx;
+                                          return (
+                                            <React.Fragment key={step}>
+                                              <div className="flex items-center gap-1.5">
+                                                <span
+                                                  className={`w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center border ${
+                                                    isCompletedOrCurrent
+                                                      ? 'bg-[#007a3e] text-white border-[#007a3e]'
+                                                      : 'bg-white text-slate-400 border-slate-300'
+                                                  } ${isCurrent ? 'ring-2 ring-emerald-200' : ''}`}
+                                                >
+                                                  {isCompletedOrCurrent ? <Check className="w-3 h-3 stroke-[3]" /> : idx + 1}
+                                                </span>
+                                                <span
+                                                  className={`text-xs font-bold ${
+                                                    isCompletedOrCurrent ? 'text-slate-900' : 'text-slate-400'
+                                                  }`}
+                                                >
+                                                  {step}
+                                                </span>
+                                              </div>
+                                              {idx < steps.length - 1 && (
+                                                <div
+                                                  className={`w-4 sm:w-6 h-0.5 rounded-full ${
+                                                    isActiveRefund && idx < activeStepIdx ? 'bg-[#007a3e]' : 'bg-slate-200'
+                                                  }`}
+                                                />
+                                              )}
+                                            </React.Fragment>
+                                          );
+                                        })}
+                                      </div>
                                     </div>
                                   </div>
-                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
-                                    Pre-Launch
-                                  </span>
+                                );
+                              })()}
+
+                              {/* Bank-Statement Style Credit & Withdrawal Ledger */}
+                              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+                                <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                  <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-xl bg-slate-900 text-emerald-400 flex items-center justify-center shrink-0">
+                                      <Landmark className="w-5 h-5" />
+                                    </div>
+                                    <div>
+                                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 block">
+                                        Profit &amp; Withdrawal Ledger
+                                      </span>
+                                      <h4 className="text-sm sm:text-base font-bold text-slate-900">
+                                        Credited &amp; Withdrawn Statement
+                                      </h4>
+                                    </div>
+                                  </div>
                                 </div>
 
-                                <div className="flex flex-col gap-1">
-                                  <span className="text-2xl sm:text-3xl font-black font-mono text-slate-900">
-                                    ₹0.00 <span className="text-xs font-medium text-slate-400">/ month</span>
-                                  </span>
-                                  <span className="text-xs font-semibold text-slate-500">
-                                    No payout active yet
-                                  </span>
-                                </div>
-
-                                <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
-                                  Monthly profit-share disbursements will begin automatically after commercial operations commence.
-                                </div>
+                                {!siteSettings.profitTransferEnabled || statementRows.length === 0 ? (
+                                  <div className="p-8 sm:p-10 text-center flex flex-col items-center gap-2">
+                                    <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-1">
+                                      <Clock className="w-5 h-5" />
+                                    </div>
+                                    <h5 className="text-sm font-bold text-slate-800">
+                                      No profit has been transferred yet
+                                    </h5>
+                                    <p className="text-xs text-slate-500 max-w-md leading-relaxed">
+                                      Credited profit amounts and user withdrawals are not visible yet because commercial profit distribution has not started.
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <div className="overflow-x-auto">
+                                    <table className="w-full text-left border-collapse">
+                                      <thead>
+                                        <tr className="bg-slate-900 text-slate-200 text-[10px] uppercase tracking-wider font-bold">
+                                          <th className="py-3 px-4">Date</th>
+                                          <th className="py-3 px-4">Ref / UTR</th>
+                                          <th className="py-3 px-4">Particulars</th>
+                                          <th className="py-3 px-4">Method</th>
+                                          <th className="py-3 px-4 text-right">Credited (+ ₹)</th>
+                                          <th className="py-3 px-4 text-right">Withdrawn (- ₹)</th>
+                                          <th className="py-3 px-4 text-right">Balance (₹)</th>
+                                          <th className="py-3 px-4 text-center">Status</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-slate-100 text-xs">
+                                        {[...statementRows].reverse().map((row, idx) => (
+                                          <tr key={row.id} className={idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'}>
+                                            <td className="py-3 px-4 font-mono text-[11px] font-bold text-slate-800 whitespace-nowrap">
+                                              {row.date}
+                                            </td>
+                                            <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
+                                              {row.txnId}
+                                            </td>
+                                            <td className="py-3 px-4 font-semibold text-slate-900">
+                                              {row.particulars}
+                                            </td>
+                                            <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                                              {row.method}
+                                            </td>
+                                            <td className="py-3 px-4 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
+                                              {row.type === 'CREDIT' ? `+ ${formatINR(row.amount)}.00` : '—'}
+                                            </td>
+                                            <td className="py-3 px-4 text-right font-mono font-bold text-rose-700 whitespace-nowrap">
+                                              {row.type === 'WITHDRAWAL' ? `- ${formatINR(row.amount)}.00` : '—'}
+                                            </td>
+                                            <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                                              {formatINR(row.runningBalance)}.00
+                                            </td>
+                                            <td className="py-3 px-4 text-center whitespace-nowrap">
+                                              <span
+                                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                                  row.status === 'Settled'
+                                                    ? 'bg-emerald-100 text-emerald-800'
+                                                    : 'bg-amber-100 text-amber-800'
+                                                }`}
+                                              >
+                                                {row.status}
+                                              </span>
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                )}
                               </div>
+                            </div>
+                          );
+                        })()}
+
+                        {/* SUB-TAB: INVOICE & NOC DOWNLOADS */}
+                        {paymentSubTab === 'invoice' && (
+                          <div className="flex flex-col gap-5 animate-in fade-in duration-300">
+                            <div className="flex items-center justify-between gap-3 bg-slate-50/80 border border-slate-200/80 rounded-2xl px-4 py-3">
+                              <div className="flex items-center gap-2.5 text-xs text-slate-600">
+                                <Receipt className="w-4 h-4 text-[#007a3e] shrink-0" />
+                                <span>
+                                  Download all official tax invoices and No Objection Certificates (NOC) for <strong className="text-slate-900">Milan Biswas</strong>.
+                                </span>
+                              </div>
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
+                                2 Documents
+                              </span>
                             </div>
 
                             {/* Tier 2 Payment Invoice Download Box */}
@@ -4143,53 +4630,217 @@ export default function App() {
                         </div>
 
                         {/* Owner Details Card */}
-                        <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 shadow-xs flex flex-col gap-5">
-                          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                            <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#007a3e] border border-emerald-200 flex items-center justify-center shrink-0">
-                                <UserCheck className="w-5 h-5" />
-                              </div>
-                              <div>
-                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 block">
-                                  Registered Operator
-                                </span>
-                                <h4 className="text-base sm:text-lg font-bold text-slate-900">Owner Details</h4>
-                              </div>
-                            </div>
-                            <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
-                              KYC Verified
-                            </span>
-                          </div>
+                        {(() => {
+                          const ownerData: OwnerProfileData = siteSettings.ownerProfile || DEFAULT_OWNER_PROFILE;
+                          const profileReq = siteSettings.profileUpdateRequest;
+                          const editableFields: Array<{ key: keyof OwnerProfileData; label: string; type?: string }> = [
+                            { key: 'name', label: 'Name' },
+                            { key: 'address', label: 'Address' },
+                            { key: 'pinCode', label: 'Pin Code' },
+                            { key: 'email', label: 'Email', type: 'email' },
+                            { key: 'phone', label: 'Phone Number', type: 'tel' },
+                            { key: 'nominee', label: 'Nominee' },
+                            { key: 'nomineeRelation', label: 'Relationship of Nominee' },
+                          ];
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                            {[
-                              { label: 'Name', value: 'Milan Biswas' },
-                              { label: 'Address', value: 'Bagangram North 24 Parganes' },
-                              { label: 'Pin Code', value: '743251' },
-                              { label: 'Nominee', value: 'Usha Rani Biswas' },
-                              { label: 'Relationship of Nominee', value: 'Mother' },
-                              { label: 'Company Agreement', value: 'Completed (5 Year Contract)', badge: 'emerald' },
-                              { label: 'Government Court Agreement', value: 'Processing (20%)', badge: 'amber' }
-                            ].map((item, idx) => (
-                              <div key={idx} className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 flex flex-col gap-1">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{item.label}</span>
-                                {item.badge === 'emerald' ? (
-                                  <span className="text-sm font-bold text-emerald-700 flex items-center gap-1.5">
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                                    {item.value}
+                          const handleOpenEdit = () => {
+                            setOwnerEditDraft(ownerData);
+                            setIsEditingOwnerDetails(true);
+                          };
+
+                          const handleSubmitProfileEdit = async (e: React.FormEvent) => {
+                            e.preventDefault();
+                            const changedFields = editableFields
+                              .filter(({ key }) => ownerEditDraft[key].trim() !== ownerData[key].trim())
+                              .map(({ label }) => label);
+
+                            if (changedFields.length === 0) {
+                              setIsEditingOwnerDetails(false);
+                              return;
+                            }
+
+                            const newRequest: ProfileUpdateRequest = {
+                              id: `PRF-REQ-${Date.now()}`,
+                              submittedAt: new Date().toLocaleString('en-IN'),
+                              status: 'Pending Verification',
+                              proposedValues: {
+                                name: ownerEditDraft.name.trim(),
+                                address: ownerEditDraft.address.trim(),
+                                pinCode: ownerEditDraft.pinCode.trim(),
+                                email: ownerEditDraft.email.trim(),
+                                phone: ownerEditDraft.phone.trim(),
+                                nominee: ownerEditDraft.nominee.trim(),
+                                nomineeRelation: ownerEditDraft.nomineeRelation.trim(),
+                              },
+                              changedFields,
+                            };
+
+                            const nextSettings: SiteSettingsState = {
+                              ...siteSettings,
+                              profileUpdateRequest: newRequest,
+                            };
+                            await handleUpdateSiteSettings(nextSettings);
+                            setIsEditingOwnerDetails(false);
+
+                            void fetch('/api/site/profile-request', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ profileUpdateRequest: newRequest }),
+                            }).catch(() => {});
+                          };
+
+                          return (
+                            <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 shadow-xs flex flex-col gap-5">
+                              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                                <div className="flex items-center gap-3">
+                                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#007a3e] border border-emerald-200 flex items-center justify-center shrink-0">
+                                    <UserCheck className="w-5 h-5" />
+                                  </div>
+                                  <div>
+                                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 block">
+                                      Registered Operator
+                                    </span>
+                                    <h4 className="text-base sm:text-lg font-bold text-slate-900">Owner Details</h4>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                                    KYC Verified
                                   </span>
-                                ) : item.badge === 'amber' ? (
-                                  <span className="text-sm font-bold text-amber-800 flex items-center gap-1.5">
-                                    <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-                                    {item.value}
-                                  </span>
-                                ) : (
-                                  <span className="text-sm font-bold text-slate-800">{item.value}</span>
-                                )}
+                                  {!isEditingOwnerDetails && (
+                                    <button
+                                      type="button"
+                                      onClick={handleOpenEdit}
+                                      title="Edit Owner Details"
+                                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-[#007a3e] border border-slate-200 hover:border-emerald-300 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                      <span>Edit</span>
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                            ))}
-                          </div>
-                        </div>
+
+                              {/* Admin Verification / Discrepancy Status Banner */}
+                              {profileReq && (
+                                <div
+                                  className={`p-3.5 rounded-2xl border text-xs flex items-start gap-2.5 ${
+                                    profileReq.status === 'Verified'
+                                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                      : profileReq.status === 'Discrepancy Flagged'
+                                      ? 'bg-rose-50 border-rose-200 text-rose-900'
+                                      : 'bg-amber-50 border-amber-200 text-amber-950'
+                                  }`}
+                                >
+                                  {profileReq.status === 'Verified' ? (
+                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                  ) : profileReq.status === 'Discrepancy Flagged' ? (
+                                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                                  ) : (
+                                    <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                  )}
+                                  <div className="flex flex-col gap-0.5">
+                                    <strong className="font-bold">
+                                      {profileReq.status === 'Verified'
+                                        ? 'Profile Update Verified by Admin'
+                                        : profileReq.status === 'Discrepancy Flagged'
+                                        ? 'Discrepancy Identified by Admin'
+                                        : 'Profile Edit Pending Admin Verification'}
+                                    </strong>
+                                    <span>
+                                      {profileReq.status === 'Pending Verification'
+                                        ? `Edited fields (${profileReq.changedFields.join(', ')}) have been submitted for verification.`
+                                        : profileReq.adminRemark ||
+                                          `Updated fields: ${profileReq.changedFields.join(', ')}`}
+                                    </span>
+                                  </div>
+                                </div>
+                              )}
+
+                              {!isEditingOwnerDetails ? (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                                  {[
+                                    { label: 'Name', value: ownerData.name },
+                                    { label: 'Address', value: ownerData.address },
+                                    { label: 'Pin Code', value: ownerData.pinCode },
+                                    { label: 'Email', value: ownerData.email || 'Not added yet', isBlank: !ownerData.email },
+                                    { label: 'Phone Number', value: ownerData.phone },
+                                    { label: 'Nominee', value: ownerData.nominee },
+                                    { label: 'Relationship of Nominee', value: ownerData.nomineeRelation },
+                                    { label: 'Company Agreement', value: 'Completed (5 Year Contract)', badge: 'emerald' },
+                                    {
+                                      label: 'Government Court Agreement',
+                                      value: 'Processing (55%) • Court Judge signature is pending',
+                                      badge: 'amber',
+                                    },
+                                  ].map((item, idx) => (
+                                    <div
+                                      key={idx}
+                                      className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 flex flex-col gap-1"
+                                    >
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                        {item.label}
+                                      </span>
+                                      {item.badge === 'emerald' ? (
+                                        <span className="text-sm font-bold text-emerald-700 flex items-center gap-1.5">
+                                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                          {item.value}
+                                        </span>
+                                      ) : item.badge === 'amber' ? (
+                                        <span className="text-sm font-bold text-amber-800 flex items-center gap-1.5">
+                                          <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                                          {item.value}
+                                        </span>
+                                      ) : (
+                                        <span className={`text-sm font-bold break-words ${'isBlank' in item && item.isBlank ? 'text-slate-400 italic font-medium' : 'text-slate-800'}`}>
+                                          {item.value}
+                                        </span>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <form onSubmit={handleSubmitProfileEdit} className="flex flex-col gap-4 text-xs">
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                                    {editableFields.map(({ key, label, type }) => (
+                                      <div key={key} className="flex flex-col gap-1.5">
+                                        <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                          {label}
+                                        </label>
+                                        <input
+                                          type={type || 'text'}
+                                          required={key !== 'email'}
+                                          placeholder={key === 'email' ? 'Enter email address' : undefined}
+                                          value={ownerEditDraft[key]}
+                                          onChange={(e) =>
+                                            setOwnerEditDraft((prev) => ({ ...prev, [key]: e.target.value }))
+                                          }
+                                          className="p-2.5 rounded-xl bg-white border border-slate-300 text-slate-900 font-semibold focus:outline-none focus:border-emerald-600"
+                                        />
+                                      </div>
+                                    ))}
+                                  </div>
+                                  <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+                                    <button
+                                      type="button"
+                                      onClick={() => setIsEditingOwnerDetails(false)}
+                                      className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      className="px-5 py-2 rounded-xl bg-[#007a3e] hover:bg-[#006030] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                                    >
+                                      <Check className="w-3.5 h-3.5" />
+                                      <span>Submit for Admin Verification</span>
+                                    </button>
+                                  </div>
+                                </form>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {/* Complete Specifications Card */}
                         <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 shadow-xs flex flex-col gap-5">
@@ -4225,82 +4876,7 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Cryptographic Security & Signature Log */}
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                          <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-col gap-1">
-                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Protocol</span>
-                            <span className="text-sm font-semibold text-slate-800">AES-256-GCM</span>
-                          </div>
-                          <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-col gap-1">
-                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Clearance</span>
-                            <span className="text-sm font-semibold text-slate-800">Level 4 (Gov)</span>
-                          </div>
-                          <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-col gap-1">
-                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Verification</span>
-                            <span className="text-sm font-semibold text-emerald-600">Blockchain</span>
-                          </div>
-                          <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-col gap-1">
-                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Node Status</span>
-                            <span className="text-sm font-semibold text-emerald-600 flex items-center gap-1.5">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Active
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="py-2 flex flex-col gap-4">
-                          <div className="bg-slate-900 rounded-3xl p-6 shadow-inner relative overflow-hidden group border border-slate-800">
-                            <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px]"></div>
-                            
-                            <div className="relative z-10 flex justify-between items-center text-xs font-mono mb-4 border-b border-slate-800 pb-4">
-                              <span className="text-emerald-400/80 uppercase tracking-widest flex items-center gap-2 font-bold">
-                                <Hash className="w-4 h-4 text-emerald-500" />
-                                <span>SHA-256 Signature Hash</span>
-                              </span>
-                              <span className="text-slate-500 text-[10px] font-bold tracking-widest bg-slate-800/50 px-2 py-1 rounded shadow-sm border border-slate-700/50">IMMUTABLE</span>
-                            </div>
-                            <div className="relative z-10 font-mono text-sm text-emerald-400 overflow-x-auto whitespace-pre-wrap select-all leading-relaxed break-all group-hover:text-emerald-300 transition-colors">
-                              {selectedItem.securityHash}
-                            </div>
-                          </div>
-                        </div>
-                        
-                        <div className="mt-1 flex flex-col gap-3 p-6 bg-slate-50/50 rounded-3xl border border-slate-100">
-                          <h4 className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-3">Cryptographic Audit Trail</h4>
-                          
-                          <div className="flex items-start gap-4 text-sm relative">
-                            <div className="flex flex-col items-center mt-1 z-10 relative">
-                              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-white"></div>
-                              <div className="w-0.5 h-10 bg-emerald-200 mt-1"></div>
-                            </div>
-                            <div className="flex flex-col gap-0.5 pb-4">
-                              <span className="font-bold text-slate-800">Identity Verified</span>
-                              <span className="text-xs font-medium text-slate-500">Cross-referenced with federal databases.</span>
-                            </div>
-                          </div>
-                          
-                          <div className="flex items-start gap-4 text-sm -mt-2 relative">
-                            <div className="flex flex-col items-center mt-1 z-10 relative">
-                              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-white"></div>
-                              <div className="w-0.5 h-10 bg-emerald-200 mt-1"></div>
-                            </div>
-                            <div className="flex flex-col gap-0.5 pb-4">
-                              <span className="font-bold text-slate-800">Data Encrypted</span>
-                              <span className="text-xs font-medium text-slate-500">Payload secured with AES-256-GCM cipher.</span>
-                            </div>
-                          </div>
-                          
-                          <div className="flex items-start gap-4 text-sm -mt-2 relative">
-                            <div className="flex flex-col items-center mt-1 z-10 relative">
-                              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-50 animate-pulse"></div>
-                            </div>
-                            <div className="flex flex-col gap-0.5">
-                              <span className="font-bold text-emerald-700">Checksum Generated</span>
-                              <span className="text-xs font-medium text-slate-500">Ledger successfully locked and broadcasted.</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Contact / Complaint & Report Section */}
+                        {/* Contact / Live Chat & Grievance Desk Section */}
                         <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-7 shadow-xs flex flex-col gap-5">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                             <div className="flex items-center gap-3">
@@ -4311,145 +4887,33 @@ export default function App() {
                                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 block">
                                   Operator Support &amp; Grievance Desk
                                 </span>
-                                <h4 className="text-base sm:text-lg font-bold text-slate-900">Contact</h4>
+                                <h4 className="text-base sm:text-lg font-bold text-slate-900">Contact &amp; Live Chat</h4>
                               </div>
                             </div>
-                            <span className={`px-3 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1.5 self-start sm:self-auto ${
-                              siteSettings.liveChatEnabled
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                : 'bg-amber-50 text-amber-800 border-amber-200'
-                            }`}>
-                              <Clock className={`w-3.5 h-3.5 ${siteSettings.liveChatEnabled ? 'text-emerald-600' : 'text-amber-600'}`} />
-                              {siteSettings.liveChatEnabled ? 'Live Chat Box Active' : 'Live Chat Box Enabling Soon'}
-                            </span>
-                          </div>
-
-                          {/* Live Chat Soon Notice */}
-                          <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/90 flex items-start sm:items-center gap-3 text-xs text-amber-950">
-                            <div className="p-2 rounded-xl bg-amber-100 text-amber-700 shrink-0">
-                              <MessageSquare className="w-4 h-4" />
-                            </div>
-                            <div className="leading-relaxed">
-                              <strong className="font-bold block text-amber-900">
-                                {siteSettings.liveChatEnabled ? 'Support Desk Online' : 'Live Chat Box Coming Soon'}
-                              </strong>
-                              <span>
-                                {siteSettings.liveChatEnabled
-                                  ? 'Live support is active. You can also submit a tracked complaint or report below.'
-                                  : 'The live chat box will be enabled soon. In the meantime, you can submit a complaint or report any issue using the form below.'}
-                              </span>
-                            </div>
-                          </div>
-
-                          {!securityContactSubmitted ? (
-                            <form
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                try {
-                                  const existingRaw = localStorage.getItem('indus_support_tickets');
-                                  const existing = existingRaw ? JSON.parse(existingRaw) : [];
-                                  const newTicket = {
-                                    id: `CMP-2026-WB-${Math.floor(1000 + Math.random() * 9000)}`,
-                                    operator: 'Milan Biswas (Indus@Milan@2026)',
-                                    category: securityContactCategory,
-                                    subject: securityContactSubject,
-                                    message: securityContactMessage,
-                                    status: 'Open',
-                                    createdAt: new Date().toLocaleString('en-IN'),
-                                  };
-                                  localStorage.setItem('indus_support_tickets', JSON.stringify([newTicket, ...existing]));
-                                } catch {
-                                  // ignore
-                                }
-                                setSecurityContactSubmitted(true);
-                              }}
-                              className="flex flex-col gap-4 text-xs"
-                            >
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                                <div className="flex flex-col gap-1.5">
-                                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                    Complaint / Report Category
-                                  </label>
-                                  <select
-                                    value={securityContactCategory}
-                                    onChange={(e) => setSecurityContactCategory(e.target.value)}
-                                    className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-800 font-medium focus:outline-none focus:border-emerald-600 text-xs cursor-pointer"
-                                  >
-                                    <option value="General Complaint">General Complaint</option>
-                                    <option value="Payment / Ledger Discrepancy">Payment / Ledger Discrepancy</option>
-                                    <option value="Profile / KYC Correction">Profile / KYC Correction</option>
-                                    <option value="License / Agreement Issue">License / Agreement Issue</option>
-                                    <option value="Technical / Portal Issue">Technical / Portal Issue</option>
-                                  </select>
-                                </div>
-                                <div className="flex flex-col gap-1.5">
-                                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                    Subject / Reference
-                                  </label>
-                                  <input
-                                    type="text"
-                                    required
-                                    value={securityContactSubject}
-                                    onChange={(e) => setSecurityContactSubject(e.target.value)}
-                                    placeholder="Brief summary of your complaint or report"
-                                    className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-800 font-medium focus:outline-none focus:border-emerald-600 text-xs"
-                                  />
-                                </div>
-                              </div>
-
-                              <div className="flex flex-col gap-1.5">
-                                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                  Complaint / Report Details
-                                </label>
-                                <textarea
-                                  rows={3}
-                                  required
-                                  value={securityContactMessage}
-                                  onChange={(e) => setSecurityContactMessage(e.target.value)}
-                                  placeholder="Describe the issue, discrepancy, or complaint in detail..."
-                                  className="p-3 rounded-xl bg-white border border-slate-200 text-slate-800 font-medium focus:outline-none focus:border-emerald-600 text-xs resize-none"
-                                />
-                              </div>
-
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-                                <span className="text-[11px] text-slate-400 font-medium">
-                                  Logged under Operator ID: <strong className="font-mono text-slate-600">Indus@Milan@2026</strong>
+                            {(() => {
+                              const chatOpenNow = siteSettings.liveChatEnabled && isWithinLiveChatHours();
+                              return (
+                                <span className={`px-3 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1.5 self-start sm:self-auto ${
+                                  chatOpenNow
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}>
+                                  <span className={`w-2 h-2 rounded-full ${chatOpenNow ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+                                  {!siteSettings.liveChatEnabled
+                                    ? 'Live Chat Paused'
+                                    : chatOpenNow
+                                    ? 'Live Chat Online (Until 7:00 PM)'
+                                    : 'Closed • Open Until 7:00 PM Daily'}
                                 </span>
-                                <button
-                                  type="submit"
-                                  className="px-5 py-2.5 rounded-xl bg-[#007a3e] hover:bg-[#006030] text-white font-bold text-xs shadow-sm transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95 self-start sm:self-auto"
-                                >
-                                  <Send className="w-3.5 h-3.5" />
-                                  <span>Submit Complaint / Report</span>
-                                </button>
-                              </div>
-                            </form>
-                          ) : (
-                            <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                              <div className="flex items-start gap-3">
-                                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                                <div className="flex flex-col gap-1 text-xs">
-                                  <span className="font-bold text-emerald-950 text-sm">
-                                    Complaint / Report Submitted (Ref: CMP-2026-WB-7983)
-                                  </span>
-                                  <p className="text-emerald-800 leading-relaxed">
-                                    Your report under <strong>{securityContactCategory}</strong> has been logged for review by the Indus Compliance Desk. The live chat box will be enabled soon for real-time follow-ups.
-                                  </p>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSecurityContactSubmitted(false);
-                                  setSecurityContactSubject('');
-                                  setSecurityContactMessage('');
-                                }}
-                                className="px-4 py-2 rounded-xl bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-xs transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
-                              >
-                                Submit Another
-                              </button>
-                            </div>
-                          )}
+                              );
+                            })()}
+                          </div>
+
+                          <LiveChatWidget
+                            operatorId="Indus@Milan@2026"
+                            operatorName="Milan Biswas"
+                            liveChatEnabled={siteSettings.liveChatEnabled}
+                          />
                         </div>
                       </div>
                     )}
@@ -6573,6 +7037,16 @@ export default function App() {
                       >
                         <CreditCard className="w-4 h-4 text-emerald-700" />
                         <span>Payment Info</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { navigateTo('payments', 'invoice'); setIsMobileMenuOpen(false); }}
+                        className={`text-xs py-2 px-2.5 rounded-xl text-left font-medium flex items-center gap-2 ${
+                          paymentSubTab === 'invoice' ? 'bg-emerald-100 text-emerald-950 font-bold' : 'text-slate-600'
+                        }`}
+                      >
+                        <Receipt className="w-4 h-4 text-emerald-700" />
+                        <span>Invoice</span>
                       </button>
                       <button
                         type="button"

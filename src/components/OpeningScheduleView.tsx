@@ -118,6 +118,14 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
       status: '48% Onboarded',
       statusColor: 'text-amber-700 bg-amber-50 border-amber-200',
       description: 'Recruitment, background verification, and onboarding of master mixologists, culinary chefs, floor captains, and licensed security stewards.'
+    },
+    {
+      name: 'Sponsorship',
+      category: 'Partnerships',
+      progress: 50,
+      status: '50% Secured',
+      statusColor: 'text-amber-700 bg-amber-50 border-amber-200',
+      description: 'Brand tie-ups, premium beverage & hospitality sponsorships, VIP launch partners, and co-branded promotional agreements.'
     }
   ];
 

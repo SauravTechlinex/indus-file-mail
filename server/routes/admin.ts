@@ -10,6 +10,24 @@ const JWT_SECRET = process.env.JWT_SECRET || 'indus_secret_jwt_key_2026';
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'IndusAdmin@2026';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Indus#Master@Admin99';
 
+const DEFAULT_OWNER_PROFILE = {
+  name: 'Milan Biswas',
+  address: 'Bagangram North 24 Parganes',
+  pinCode: '743251',
+  email: '',
+  phone: '+91 9339492781',
+  nominee: 'Usha Rani Biswas',
+  nomineeRelation: 'Mother',
+};
+
+const DEFAULT_REFUND_CONFIG = {
+  refundEnabled: false,
+  refundAmount: 0,
+  refundStatus: 'Initiated' as 'Initiated' | 'Processing' | 'Credit',
+  refundReference: 'REF-IL-2026-WB-7983',
+  refundNote: 'Refund disbursement to registered SBI Bank Account.',
+};
+
 // In-memory fallback when MongoDB is not connected
 let memorySettings = {
   maintenanceMode: false,
@@ -19,7 +37,12 @@ let memorySettings = {
   maintenanceEta: 'Launching Very Soon',
   announcementEnabled: false,
   announcementText: 'All Tier 2 RSPD Protocol records and NOC certificates are now live.',
-  liveChatEnabled: false,
+  liveChatEnabled: true,
+  profitTransferEnabled: false,
+  profitEntries: [] as Array<Record<string, unknown>>,
+  refundConfig: DEFAULT_REFUND_CONFIG,
+  ownerProfile: DEFAULT_OWNER_PROFILE,
+  profileUpdateRequest: null as Record<string, unknown> | null,
   updatedBy: ADMIN_USERNAME,
   updatedAt: new Date().toISOString(),
 };
@@ -96,6 +119,11 @@ export async function getSiteStatusHandler(_req: Request, res: Response): Promis
           announcementEnabled: settings.announcementEnabled,
           announcementText: settings.announcementText,
           liveChatEnabled: settings.liveChatEnabled,
+          profitTransferEnabled: Boolean(settings.profitTransferEnabled),
+          profitEntries: Array.isArray(settings.profitEntries) ? settings.profitEntries : [],
+          refundConfig: settings.refundConfig || DEFAULT_REFUND_CONFIG,
+          ownerProfile: settings.ownerProfile || DEFAULT_OWNER_PROFILE,
+          profileUpdateRequest: settings.profileUpdateRequest || null,
           updatedBy: settings.updatedBy,
           updatedAt: settings.updatedAt,
         },
@@ -118,6 +146,14 @@ router.put('/settings', requireAdminAuth, async (req: Request, res: Response): P
     announcementEnabled: Boolean(req.body?.announcementEnabled),
     announcementText: String(req.body?.announcementText || memorySettings.announcementText),
     liveChatEnabled: Boolean(req.body?.liveChatEnabled),
+    profitTransferEnabled: Boolean(req.body?.profitTransferEnabled),
+    profitEntries: Array.isArray(req.body?.profitEntries) ? req.body.profitEntries : memorySettings.profitEntries,
+    refundConfig: req.body?.refundConfig || memorySettings.refundConfig,
+    ownerProfile: req.body?.ownerProfile || memorySettings.ownerProfile,
+    profileUpdateRequest:
+      req.body?.profileUpdateRequest !== undefined
+        ? req.body.profileUpdateRequest
+        : memorySettings.profileUpdateRequest,
     updatedBy: ADMIN_USERNAME,
     updatedAt: new Date().toISOString(),
   };
@@ -140,6 +176,35 @@ router.put('/settings', requireAdminAuth, async (req: Request, res: Response): P
 
   res.json({ success: true, settings: memorySettings });
 });
+
+// Public endpoint for operator to submit profile edit request for admin verification
+export async function submitProfileRequestHandler(req: Request, res: Response): Promise<void> {
+  const profileUpdateRequest = req.body?.profileUpdateRequest;
+  if (!profileUpdateRequest) {
+    res.status(400).json({ success: false, message: 'profileUpdateRequest is required.' });
+    return;
+  }
+
+  memorySettings = {
+    ...memorySettings,
+    profileUpdateRequest,
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    if (mongoose.connection.readyState === 1) {
+      await SiteSettings.findOneAndUpdate(
+        { key: 'global' },
+        { $set: { profileUpdateRequest } },
+        { upsert: true }
+      );
+    }
+  } catch (err) {
+    console.error('Error saving profile update request:', err);
+  }
+
+  res.json({ success: true, profileUpdateRequest });
+}
 
 // GET /api/admin/users
 router.get('/users', requireAdminAuth, async (_req: Request, res: Response): Promise<void> => {
