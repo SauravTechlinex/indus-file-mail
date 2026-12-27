@@ -36,6 +36,30 @@ interface OpeningScheduleViewProps {
   onContactAdmin?: () => void;
 }
 
+const diffCalendarMonthsDays = (from: Date, to: Date) => {
+  const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  const end = new Date(to.getFullYear(), to.getMonth(), to.getDate());
+  const isPastOrSame = end.getTime() >= start.getTime();
+  const a = isPastOrSame ? start : end;
+  const b = isPastOrSame ? end : start;
+
+  const totalDays = Math.round((b.getTime() - a.getTime()) / (1000 * 60 * 60 * 24));
+  let months = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+  let anchor = new Date(a.getFullYear(), a.getMonth() + months, a.getDate());
+  if (anchor.getTime() > b.getTime()) {
+    months -= 1;
+    anchor = new Date(a.getFullYear(), a.getMonth() + months, a.getDate());
+  }
+  const days = Math.round((b.getTime() - anchor.getTime()) / (1000 * 60 * 60 * 24));
+  return { totalDays, months, days, isPastOrSame };
+};
+
+const addMonths = (date: Date, months: number) =>
+  new Date(date.getFullYear(), date.getMonth() + months, date.getDate());
+
+const formatShortDate = (date: Date) =>
+  date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+
 export default function OpeningScheduleView({ selectedItem, onBack, onContactAdmin }: OpeningScheduleViewProps) {
   const [activeTab, setActiveTab] = useState<'overview' | 'timeframe' | 'statutory' | 'management'>('overview');
 
@@ -585,6 +609,182 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
                 </div>
               </div>
             </div>
+
+            {/* LIVE AGREEMENT & 18-26 MONTH TIMELINE TRACKER */}
+            {(() => {
+              const today = new Date();
+              const tier3Date = new Date(2025, 9, 28); // 28 Oct 2025 (Initial Agreement - Timeline Start)
+              const tier2Date = new Date(2026, 9, 21); // 21 Oct 2026 (Tier 2 Upgrade within same process)
+
+              const elapsed = diffCalendarMonthsDays(tier3Date, today);
+              const tier2SinceUpgrade = diffCalendarMonthsDays(tier2Date, today);
+
+              const target18Date = addMonths(tier3Date, 18); // 28 Apr 2027
+              const target26Date = addMonths(tier3Date, 26); // 28 Dec 2027
+
+              const remaining18 = diffCalendarMonthsDays(today, target18Date);
+              const remaining26 = diffCalendarMonthsDays(today, target26Date);
+
+              const totalSpanDays26 = Math.max(
+                1,
+                Math.round((target26Date.getTime() - tier3Date.getTime()) / (1000 * 60 * 60 * 24))
+              );
+              const tier2OffsetDays = Math.max(
+                0,
+                Math.round((tier2Date.getTime() - tier3Date.getTime()) / (1000 * 60 * 60 * 24))
+              );
+              const elapsedBarPct = Math.max(
+                2,
+                Math.min(100, Math.round((elapsed.totalDays / totalSpanDays26) * 100))
+              );
+              const tier2MarkerPct = Math.max(
+                5,
+                Math.min(95, Math.round((tier2OffsetDays / totalSpanDays26) * 100))
+              );
+              const mark18Pct = Math.round((18 / 26) * 100);
+
+              const fmtDuration = (d: { months: number; days: number }) =>
+                `${d.months} ${d.months === 1 ? 'mo' : 'mo'} ${d.days} ${d.days === 1 ? 'day' : 'days'}`;
+              const fmtDurationLong = (d: { months: number; days: number }) =>
+                `${d.months} ${d.months === 1 ? 'month' : 'months'} and ${d.days} ${d.days === 1 ? 'day' : 'days'}`;
+
+              return (
+                <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 text-white border border-slate-800 shadow-md flex flex-col gap-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-4">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center gap-1.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                          Live Date Calculation • Today: {formatShortDate(today)}
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          Unified 18–26 Months Process (From Initial Tier 3 Date)
+                        </span>
+                      </div>
+                      <h4 className="text-base sm:text-lg font-bold text-white mt-0.5">
+                        Agreement Date &amp; Live 18–26 Month Duration Tracker
+                      </h4>
+                    </div>
+
+                    <span className="px-3 py-1.5 rounded-xl bg-white/10 border border-white/10 text-xs font-bold text-emerald-300 self-start sm:self-auto shrink-0">
+                      Same Continuous Process • Base: 28 Oct 2025
+                    </span>
+                  </div>
+
+                  {/* Agreement Milestones Summary */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 flex flex-col gap-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Tier 3 Agreement (Start)
+                      </span>
+                      <span className="text-base font-black text-white font-mono">28 Oct 2025</span>
+                      <span className="text-[11px] text-emerald-300 font-medium">
+                        {fmtDuration(elapsed)} ago ({elapsed.totalDays} days)
+                      </span>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 flex flex-col gap-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Tier 2 Upgrade (Updated)
+                      </span>
+                      <span className="text-base font-black text-white font-mono">21 Oct 2026</span>
+                      <span className="text-[11px] text-teal-300 font-medium">
+                        Updated {fmtDuration(tier2SinceUpgrade)} ago • Same timeline
+                      </span>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex flex-col gap-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                        18-Month Target
+                      </span>
+                      <span className="text-base font-black text-white font-mono">
+                        {formatShortDate(target18Date)}
+                      </span>
+                      <span className="text-[11px] text-emerald-200 font-medium">
+                        {remaining18.isPastOrSame
+                          ? `${fmtDuration(remaining18)} left (${remaining18.totalDays} days)`
+                          : `Completed ${fmtDuration(remaining18)} ago`}
+                      </span>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/30 flex flex-col gap-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        26-Month Target
+                      </span>
+                      <span className="text-base font-black text-white font-mono">
+                        {formatShortDate(target26Date)}
+                      </span>
+                      <span className="text-[11px] text-amber-200 font-medium">
+                        {remaining26.isPastOrSame
+                          ? `${fmtDuration(remaining26)} left (${remaining26.totalDays} days)`
+                          : `Completed ${fmtDuration(remaining26)} ago`}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Live Visual Timeline Bar (Tier 3 Start -> Tier 2 Upgrade -> Today -> 18 Months -> 26 Months) */}
+                  <div className="flex flex-col gap-2.5 bg-black/30 p-4 rounded-xl border border-white/10">
+                    <div className="flex items-center justify-between text-xs flex-wrap gap-2">
+                      <span className="font-bold text-slate-200">
+                        Live Progress Along 26-Month Window (Since 28 Oct 2025)
+                      </span>
+                      <span className="font-mono font-bold text-emerald-300">
+                        Elapsed: {elapsed.months} Months, {elapsed.days} {elapsed.days === 1 ? 'Day' : 'Days'} ({elapsed.totalDays} Days)
+                      </span>
+                    </div>
+
+                    <div className="relative w-full h-5 bg-white/10 rounded-full overflow-hidden border border-white/10">
+                      {/* Tier 2 Upgrade Marker on the same continuous bar */}
+                      <div
+                        style={{ left: `${tier2MarkerPct}%` }}
+                        className="absolute top-0 bottom-0 w-0.5 bg-cyan-300 z-20"
+                        title="Tier 2 Agreement Updated (21 Oct 2026)"
+                      />
+                      {/* 18-Month Benchmark Marker */}
+                      <div
+                        style={{ left: `${mark18Pct}%` }}
+                        className="absolute top-0 bottom-0 w-0.5 bg-amber-300 z-20"
+                        title="18 Months Minimum"
+                      />
+                      <div
+                        style={{ width: `${elapsedBarPct}%` }}
+                        className="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-300 rounded-full transition-all duration-700"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-400 font-mono flex-wrap gap-2">
+                      <span>0 Mo (28 Oct 2025 • Tier 3)</span>
+                      <span className="text-cyan-300 font-bold">Tier 2 Updated (21 Oct 2026)</span>
+                      <span className="text-amber-300 font-bold">18 Mo ({formatShortDate(target18Date)})</span>
+                      <span className="text-white font-bold">26 Mo ({formatShortDate(target26Date)})</span>
+                    </div>
+                  </div>
+
+                  {/* Live Plain-Language Explanation */}
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed bg-white/5 border border-white/10 rounded-xl p-3.5">
+                    You entered your initial <strong className="text-white">Tier 3 Agreement on 28 Oct 2025</strong> and updated/upgraded to your{' '}
+                    <strong className="text-white">Tier 2 Agreement on 21 Oct 2026</strong> within the same continuous project process (final settlement completed 02 Nov 2026). Because the company requires{' '}
+                    <strong className="text-emerald-300">18 to 26 months</strong> from the initial agreement date (28 Oct 2025), as of today (<strong className="text-white">{formatShortDate(today)}</strong>),{' '}
+                    <strong className="text-emerald-300">
+                      {fmtDurationLong(elapsed)} ({elapsed.totalDays} days)
+                    </strong>{' '}
+                    have passed — leaving{' '}
+                    <strong className="text-amber-300">
+                      {remaining18.isPastOrSame
+                        ? `${fmtDurationLong(remaining18)} (${remaining18.totalDays} days)`
+                        : '0 days'}
+                    </strong>{' '}
+                    until the 18-month mark ({formatShortDate(target18Date)}) and{' '}
+                    <strong className="text-amber-300">
+                      {remaining26.isPastOrSame
+                        ? `${fmtDurationLong(remaining26)} (${remaining26.totalDays} days)`
+                        : '0 days'}
+                    </strong>{' '}
+                    until the 26-month mark ({formatShortDate(target26Date)}).
+                  </p>
+                </div>
+              );
+            })()}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
               {/* 1. Acoustic & Environmental Perfection */}

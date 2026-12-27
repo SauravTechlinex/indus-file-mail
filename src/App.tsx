@@ -55,7 +55,9 @@ import { ScrollText, Download,
   MessageSquare,
   Wrench,
   Pencil,
-  MapPin
+  MapPin,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getDeterministicItem, VerifiedItem, RouteNode } from './types';
@@ -78,6 +80,7 @@ import AdminPortal, {
 import MaintenanceView from './components/MaintenanceView';
 import LiveChatWidget, { isWithinLiveChatHours } from './components/LiveChatWidget';
 import UserInvestmentGraph from './components/UserInvestmentGraph';
+import IndusHomePage from './components/IndusHomePage';
 import { downloadTier2InvoicePdf, downloadNocCertificatePdf } from './utils/generateInvoicePdf';
 
 declare global {
@@ -302,7 +305,7 @@ export default function App() {
 
     const syncSiteStatus = async () => {
       try {
-        const res = await fetch('/api/site/status');
+        const res = await fetch('/api/site/status', { cache: 'no-store' });
         if (!res.ok) {
           if (statusPoll) {
             clearInterval(statusPoll);
@@ -356,8 +359,17 @@ export default function App() {
     }
     return false;
   });
+  const [showLoginPage, setShowLoginPage] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const clean = window.location.pathname.toLowerCase().replace(/\/$/, '') || '/';
+      return clean === '/login' || clean === '/signin';
+    }
+    return false;
+  });
   const [usernameInput, setUsernameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [selectedLoginCountry, setSelectedLoginCountry] = useState<string | null>(null);
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
@@ -814,6 +826,19 @@ export default function App() {
         return;
       }
       setIsAdminRoute(false);
+      const cleanPath = window.location.pathname.toLowerCase().replace(/\/$/, '') || '/';
+      const hasSession = typeof window !== 'undefined' && localStorage.getItem('indus_logged_in') === 'true';
+      if (!hasSession) {
+        if (cleanPath === '/login' || cleanPath === '/signin') {
+          setShowLoginPage(true);
+          document.title = 'Indus Limited | Secure Access - Operator Login';
+        } else {
+          setShowLoginPage(false);
+          setSelectedLoginCountry(null);
+          document.title = 'Indus Limited | Agreement User Portal';
+        }
+        return;
+      }
       const state = parseStateFromPath(window.location.pathname);
       setActiveSidebarTab(state.tab);
       setPaymentSubTab(state.paymentSub);
@@ -835,18 +860,30 @@ export default function App() {
 
     if (isAdminPath(window.location.pathname)) {
       document.title = 'Indus Limited | Admin Console';
-    } else if (window.location.pathname === '/' || window.location.pathname === '') {
-      window.history.replaceState({}, '', '/info');
-      document.title = getTitleForState('info');
     } else {
-      document.title = getTitleForState(initialRoute.tab, initialRoute.paymentSub, {
-        revokeModal: initialRoute.showRevokeModal,
-        certificateView: initialRoute.showCertificate,
-        openingSchedule: initialRoute.showOpeningSchedule,
-        milestones: initialRoute.showMilestones,
-        siteVisitProtocol: initialRoute.showSiteVisitProtocol,
-        agreementSub: initialRoute.agreementSub
-      });
+      const cleanInitPath = window.location.pathname.toLowerCase().replace(/\/$/, '') || '/';
+      const hasSession = typeof window !== 'undefined' && localStorage.getItem('indus_logged_in') === 'true';
+      if (!hasSession && (cleanInitPath === '/login' || cleanInitPath === '/signin')) {
+        document.title = 'Indus Limited | Secure Access - Operator Login';
+      } else if (!hasSession) {
+        if (cleanInitPath !== '/') {
+          window.history.replaceState({}, '', '/');
+        }
+        setShowLoginPage(false);
+        document.title = 'Indus Limited | Agreement User Portal';
+      } else if (hasSession && (cleanInitPath === '/' || cleanInitPath === '/home' || cleanInitPath === '/homepage' || cleanInitPath === '/login' || cleanInitPath === '/signin')) {
+        window.history.replaceState({}, '', '/info');
+        document.title = getTitleForState('info');
+      } else {
+        document.title = getTitleForState(initialRoute.tab, initialRoute.paymentSub, {
+          revokeModal: initialRoute.showRevokeModal,
+          certificateView: initialRoute.showCertificate,
+          openingSchedule: initialRoute.showOpeningSchedule,
+          milestones: initialRoute.showMilestones,
+          siteVisitProtocol: initialRoute.showSiteVisitProtocol,
+          agreementSub: initialRoute.agreementSub
+        });
+      }
     }
 
     window.addEventListener('popstate', handlePopState);
@@ -892,12 +929,20 @@ export default function App() {
     return () => clearInterval(timer);
   }, []);
 
+  const isAllowedLoginCountry = (country: string | null): boolean => country === 'India';
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanUser = usernameInput.trim();
     const cleanPass = passwordInput.trim();
     
     setLoginError('');
+
+    if (!isAllowedLoginCountry(selectedLoginCountry)) {
+      setLoginError('Access Denied: You can only log in by selecting India. Please change your country to India.');
+      return;
+    }
+
     setIsLoggingIn(true);
 
     try {
@@ -917,7 +962,9 @@ export default function App() {
           if (data.user) localStorage.setItem('indus_user_data', JSON.stringify(data.user));
         }
         setIsLoggedIn(true);
+        setShowLoginPage(false);
         setSelectedItem(getDeterministicItem('WB27/0428/7983/2026'));
+        navigateTo('info', undefined, { replace: true });
         setIsLoggingIn(false);
         return;
       }
@@ -936,7 +983,9 @@ export default function App() {
             localStorage.setItem('indus_logged_in', 'true');
           }
           setIsLoggedIn(true);
+          setShowLoginPage(false);
           setSelectedItem(getDeterministicItem('WB27/0428/7983/2026'));
+          navigateTo('info', undefined, { replace: true });
           setIsLoggingIn(false);
           return;
         }
@@ -954,7 +1003,9 @@ export default function App() {
           localStorage.setItem('indus_logged_in', 'true');
         }
         setIsLoggedIn(true);
+        setShowLoginPage(false);
         setSelectedItem(getDeterministicItem('WB27/0428/7983/2026'));
+        navigateTo('info', undefined, { replace: true });
       } else {
         setLoginError('Authentication mismatch: Invalid username or password sequence detected.');
       }
@@ -964,16 +1015,78 @@ export default function App() {
 
   const handleLogout = () => {
     setIsLoggedIn(false);
+    setShowLoginPage(false);
     if (typeof window !== 'undefined') {
       localStorage.removeItem('indus_logged_in');
       localStorage.removeItem('indus_auth_token');
       localStorage.removeItem('indus_user_data');
+      window.history.replaceState({}, '', '/');
+      document.title = 'Indus Limited | Global Commercial & Infrastructure Portal';
     }
     setUsernameInput('');
     setPasswordInput('');
     setSelectedItem(null);
-    navigateTo('info', undefined, { replace: true });
   };
+
+  // Auto-logout after 10 minutes of user inactivity
+  useEffect(() => {
+    if (!isLoggedIn) return;
+
+    const INACTIVITY_LIMIT_MS = 10 * 60 * 1000; // 10 minutes
+    let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const performAutoLogout = () => {
+      setIsLoggedIn(false);
+      setShowLoginPage(false);
+      setSelectedLoginCountry(null);
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('indus_logged_in');
+        localStorage.removeItem('indus_auth_token');
+        localStorage.removeItem('indus_user_data');
+        localStorage.removeItem('indus_last_activity');
+        window.history.replaceState({}, '', '/');
+        document.title = 'Indus Limited | Agreement User Portal';
+      }
+      setUsernameInput('');
+      setPasswordInput('');
+      setSelectedItem(null);
+    };
+
+    const resetInactivityTimer = () => {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('indus_last_activity', String(Date.now()));
+      }
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+      inactivityTimer = setTimeout(performAutoLogout, INACTIVITY_LIMIT_MS);
+    };
+
+    // Check if existing session already exceeded 10 minutes of inactivity
+    if (typeof window !== 'undefined') {
+      const lastStr = localStorage.getItem('indus_last_activity');
+      if (lastStr && Date.now() - Number(lastStr) >= INACTIVITY_LIMIT_MS) {
+        performAutoLogout();
+        return;
+      }
+    }
+
+    resetInactivityTimer();
+
+    const activityEvents: Array<keyof WindowEventMap> = [
+      'mousemove',
+      'mousedown',
+      'keydown',
+      'scroll',
+      'touchstart',
+      'click',
+    ];
+
+    activityEvents.forEach((evt) => window.addEventListener(evt, resetInactivityTimer, { passive: true }));
+
+    return () => {
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+      activityEvents.forEach((evt) => window.removeEventListener(evt, resetInactivityTimer));
+    };
+  }, [isLoggedIn]);
 
   const handlePayment = () => {
     if (isContractCancelled) return;
@@ -1090,6 +1203,23 @@ export default function App() {
     return <MaintenanceView siteSettings={siteSettings} />;
   }
 
+  // Public Indus Home Page (shown first before user clicks Operator Login)
+  if (!isLoggedIn && !showLoginPage) {
+    return (
+      <IndusHomePage
+        onGoToLogin={() => {
+          setSelectedLoginCountry(null);
+          setShowLoginPage(true);
+          if (typeof window !== 'undefined') {
+            window.history.pushState({}, '', '/login');
+            document.title = 'Indus Limited | Secure Access - Operator Login';
+            window.scrollTo({ top: 0, behavior: 'instant' });
+          }
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#f8fafc] text-slate-800 flex flex-col selection:bg-[#007a3e]/10 selection:text-[#007a3e]">
       {siteSettings.announcementEnabled && siteSettings.announcementText && (
@@ -1104,8 +1234,52 @@ export default function App() {
         <div className="absolute top-[-10%] left-[10%] w-[350px] h-[350px] rounded-full bg-emerald-500/2 filter blur-[90px] opacity-40 pointer-events-none" />
       </div>
 
-      {/* Corporate Header Section */}
-      <header className="relative w-full z-15 border-b border-slate-200 bg-white/80 backdrop-blur-md px-6 py-4" id="portal-header">
+      {/* Header: Separate Login Header before sign-in; Full Corporate Header after sign-in */}
+      {!isLoggedIn ? (
+        <header className="relative w-full z-15 bg-slate-950 text-white border-b border-slate-800 px-6 py-4" id="login-header">
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <IndusLogo size="md" />
+              <div className="hidden sm:flex flex-col border-l border-slate-800 pl-3">
+                <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-400">
+                  Global Operator Gateway
+                </span>
+                <span className="text-xs font-medium text-slate-400">
+                  {selectedLoginCountry ? `Region: ${selectedLoginCountry}` : 'Select Your Country to Sign In'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              {selectedLoginCountry && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedLoginCountry(null)}
+                  className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-bold text-emerald-300 transition-colors cursor-pointer"
+                >
+                  Change Country
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLoginPage(false);
+                  setSelectedLoginCountry(null);
+                  if (typeof window !== 'undefined') {
+                    window.history.pushState({}, '', '/');
+                    document.title = 'Indus Limited | Agreement User Portal';
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-white text-slate-900 hover:bg-emerald-50 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Home</span>
+              </button>
+            </div>
+          </div>
+        </header>
+      ) : (
+      <header className="sticky top-0 w-full z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl px-4 sm:px-6 py-3.5 shadow-[0_2px_16px_-4px_rgba(15,23,42,0.05)]" id="portal-header">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-4 sm:gap-5 flex-wrap">
             <div 
@@ -1174,6 +1348,7 @@ export default function App() {
           </nav>
         </div>
       </header>
+      )}
 
       {/* Important Announcement Ticker Bar (controlled from Admin Portal) */}
       {siteSettings.importantTickerEnabled && isLoggedIn && selectedState === 'West Bengal' && (
@@ -1376,101 +1551,238 @@ export default function App() {
       <main className="relative flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-6 md:py-12 z-10 flex flex-col gap-6 md:gap-10">
         
         {!isLoggedIn ? (
-          <motion.div 
-            initial={{ opacity: 0, y: 20 }}
+          !selectedLoginCountry ? (
+            <motion.div
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, ease: 'easeOut' }}
+              className="max-w-3xl w-full mx-auto my-6 sm:my-10"
+            >
+              <div className="rounded-[2rem] bg-white border border-slate-200/80 shadow-[0_24px_70px_-15px_rgba(15,23,42,0.12)] p-7 sm:p-10 flex flex-col gap-6">
+                <div className="flex flex-col gap-2 text-center">
+                  <span className="mx-auto px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold uppercase tracking-widest">
+                    Step 1 of 2 • Regional Gateway
+                  </span>
+                  <h2 className="text-2xl sm:text-3xl font-display font-bold text-slate-900 tracking-tight">
+                    Select Your Country
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
+                    Choose your operating country or region to proceed to the Indus Limited Operator Login page.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {[
+                    { name: 'India', flag: '🇮🇳', hq: 'New Delhi (Capital HQ)' },
+                    { name: 'United States (USA)', flag: '🇺🇸', hq: 'New York (Main Office)' },
+                    { name: 'Canada', flag: '🇨🇦', hq: 'Ottawa (Capital HQ)' },
+                    { name: 'Europe', flag: '🇪🇺', hq: 'London • Paris • Berlin' },
+                    { name: 'Japan', flag: '🇯🇵', hq: 'Tokyo (Capital HQ)' },
+                    { name: 'South Korea', flag: '🇰🇷', hq: 'Seoul (Capital HQ)' },
+                    { name: 'Australia', flag: '🇦🇺', hq: 'Canberra (Capital HQ)' },
+                  ].map((country) => (
+                    <button
+                      key={country.name}
+                      type="button"
+                      onClick={() => {
+                        setLoginError('');
+                        setSelectedLoginCountry(country.name);
+                      }}
+                      className="p-4 rounded-2xl bg-slate-50/80 hover:bg-emerald-50/70 border border-slate-200 hover:border-emerald-400 text-left transition-all cursor-pointer flex items-center gap-3.5 group active:scale-[0.98]"
+                    >
+                      <span className="text-2xl shrink-0">{country.flag}</span>
+                      <div className="min-w-0 flex-1">
+                        <span className="text-sm font-bold text-slate-900 group-hover:text-[#007a3e] block truncate">
+                          {country.name}
+                        </span>
+                        <span className="text-[11px] text-slate-500 block truncate">{country.hq}</span>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-[#007a3e] group-hover:translate-x-0.5 transition-all shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          ) : (
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, ease: "easeOut" }}
-            className="max-w-md w-full mx-auto flex flex-col gap-6 my-8"
+            transition={{ duration: 0.45, ease: 'easeOut' }}
+            className="max-w-4xl w-full mx-auto my-4 sm:my-10"
             id="login-panel"
           >
-            <div className="bg-white/80 backdrop-blur-xl border border-slate-200/60 rounded-[2rem] p-8 shadow-[0_8px_40px_rgb(0,0,0,0.04)] flex flex-col gap-8 relative overflow-hidden">
-              {/* Decorative top gradient */}
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-400 via-teal-500 to-emerald-400" />
-              
-              <div className="text-center flex flex-col gap-3">
-                <div className="mx-auto bg-gradient-to-br from-emerald-50 to-teal-50/50 text-emerald-600 p-4 rounded-2xl shadow-sm border border-emerald-100/50 mb-2">
-                  <Lock className="w-8 h-8 mx-auto" strokeWidth={1.5} />
+            <div className="rounded-[2rem] bg-white border border-slate-200/80 shadow-[0_24px_70px_-15px_rgba(15,23,42,0.12)] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+              {/* Left Brand & Security Showcase Panel */}
+              <div className="lg:col-span-5 bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950 text-white p-7 sm:p-9 flex flex-col justify-between gap-7 relative overflow-hidden">
+                <div className="absolute -top-24 -right-24 w-64 h-64 rounded-full bg-emerald-500/15 blur-3xl pointer-events-none" />
+                <div className="absolute -bottom-24 -left-24 w-64 h-64 rounded-full bg-teal-500/10 blur-3xl pointer-events-none" />
+
+                <div className="flex flex-col gap-5 relative z-10">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10px] font-extrabold uppercase tracking-widest w-fit">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    Encrypted Enterprise Gateway
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <h2 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-white">
+                      Indus Limited
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Executive Operator Portal for verified commercial agreements, treasury settlements, and regulatory compliance across global operations.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-3 pt-2">
+                    <div className="flex items-start gap-3 p-3 rounded-2xl bg-white/5 border border-white/10">
+                      <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+                        <ShieldCheck className="w-4 h-4" />
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-xs font-bold text-white">Zero-Trust Verification</span>
+                        <span className="text-[11px] text-slate-400">256-bit TLS encrypted session access</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-3 p-3 rounded-2xl bg-white/5 border border-white/10">
+                      <div className="w-8 h-8 rounded-xl bg-teal-500/20 text-teal-300 flex items-center justify-center shrink-0">
+                        <Landmark className="w-4 h-4" />
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-xs font-bold text-white">Live Treasury &amp; Contract Ledger</span>
+                        <span className="text-[11px] text-slate-400">Real-time RSPD Protocol synchronization</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <h2 className="text-2xl font-semibold text-slate-800 tracking-tight">
-                  Secure Access
-                </h2>
-                <span className="text-sm text-slate-500 font-medium">
-                  Indus Limited Enterprise Portal
-                </span>
+
+                {/* URL Change Notification */}
+                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/30 flex items-start gap-3 relative z-10">
+                  <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <div className="text-[11px] text-amber-100/90 leading-relaxed">
+                    <span className="font-bold text-amber-300 block mb-0.5">Important Notice: System Relocation</span>
+                    This portal&apos;s web address (URL) will be changing soon. Keep an eye out for further communications regarding the new secure URL.
+                  </div>
+                </div>
               </div>
 
-              {/* URL Change Notification */}
-              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200/60 flex items-start gap-3 shadow-sm animate-in fade-in zoom-in duration-500">
-                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                <div className="text-xs text-amber-800 leading-relaxed">
-                  <span className="font-bold text-amber-900 block mb-0.5">Important Notice: System Relocation</span>
-                  Please be advised that this portal's web address (URL) will be changing soon. Keep an eye out for further communications regarding the new secure URL.
-                </div>
-              </div>
-
-              {/* Mandatory Policy Declaration Warning Notice */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex items-start gap-3">
-                <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                <div className="text-xs text-slate-600 leading-relaxed">
-                  <span className="font-semibold text-slate-800 block mb-0.5">Authentication Required</span>
-                  Document verification and system access is restricted to authorized personnel only.
-                </div>
-              </div>
-
-              <form onSubmit={handleLoginSubmit} className="flex flex-col gap-5">
-                <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold text-slate-600 ml-1">Operator ID</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Enter your Operator ID"
-                    value={usernameInput}
-                    onChange={(e) => setUsernameInput(e.target.value)}
-                    className="w-full px-4 py-3.5 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 text-slate-800 transition-all placeholder:text-slate-400 font-medium"
-                  />
+              {/* Right Authentication Form Panel */}
+              <div className="lg:col-span-7 p-7 sm:p-10 flex flex-col justify-center gap-6 bg-white">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginError('');
+                      setSelectedLoginCountry(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Change Country ({selectedLoginCountry})</span>
+                  </button>
+                  <span className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-700">
+                    Step 2 of 2 • Operator Sign-In
+                  </span>
                 </div>
 
-                <div className="flex flex-col gap-2">
-                  <label className="text-xs font-semibold text-slate-600 ml-1">Security Key</label>
-                  <input
-                    type="password"
-                    required
-                    placeholder="Enter your password"
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    className="w-full px-4 py-3.5 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 text-slate-800 transition-all placeholder:text-slate-400 font-medium"
-                  />
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center">
+                      <Lock className="w-4 h-4" />
+                    </div>
+                    <h3 className="text-xl sm:text-2xl font-display font-bold text-slate-900 tracking-tight">
+                      Secure Access
+                    </h3>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-500">
+                    Enter your authorized Operator ID and Security Key to continue.
+                  </p>
                 </div>
 
-                {loginError && (
-                  <motion.div initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }} className="p-3 rounded-xl bg-red-50 border border-red-100 text-red-600 text-xs font-medium flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                    {loginError}
-                  </motion.div>
-                )}
+                {/* Mandatory Policy Declaration */}
+                <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center gap-2.5">
+                  <BadgeCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span className="text-xs text-slate-600">
+                    <strong className="text-slate-800">Authentication Required:</strong> Restricted to authorized personnel only.
+                  </span>
+                </div>
 
-                <button
-                  type="submit"
-                  disabled={isLoggingIn}
-                  className="w-full py-3.5 mt-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:from-emerald-400 disabled:to-teal-400 disabled:cursor-not-allowed text-white font-medium text-sm transition-all flex items-center justify-center gap-2 shadow-[0_4px_14px_0_rgba(5,150,105,0.3)] hover:shadow-[0_6px_20px_rgba(5,150,105,0.4)] cursor-pointer group"
-                >
-                  {isLoggingIn ? (
-                    <>
-                      <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      <span>Authenticating...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Authenticate Session</span>
-                      <LogIn className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                    </>
+                <form onSubmit={handleLoginSubmit} className="flex flex-col gap-4">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-bold text-slate-700 ml-0.5">Operator ID</label>
+                    <div className="relative">
+                      <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        required
+                        placeholder="Enter your Operator ID"
+                        value={usernameInput}
+                        onChange={(e) => setUsernameInput(e.target.value)}
+                        className="w-full pl-10 pr-4 py-3 rounded-xl bg-slate-50/70 border border-slate-200 text-sm focus:outline-none focus:bg-white focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-600 text-slate-900 transition-all placeholder:text-slate-400 font-medium"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-bold text-slate-700 ml-0.5">Security Key</label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type={showLoginPassword ? 'text' : 'password'}
+                        required
+                        placeholder="Enter your security key"
+                        value={passwordInput}
+                        onChange={(e) => setPasswordInput(e.target.value)}
+                        className="w-full pl-10 pr-11 py-3 rounded-xl bg-slate-50/70 border border-slate-200 text-sm focus:outline-none focus:bg-white focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-600 text-slate-900 transition-all placeholder:text-slate-400 font-medium"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowLoginPassword((prev) => !prev)}
+                        aria-label={showLoginPassword ? 'Hide security key' : 'Show security key'}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                      >
+                        {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {loginError && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2"
+                    >
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>{loginError}</span>
+                    </motion.div>
                   )}
-                </button>
-              </form>
+
+                  <button
+                    type="submit"
+                    disabled={isLoggingIn}
+                    className="w-full py-3.5 mt-1 rounded-xl bg-gradient-to-r from-[#007a3e] via-emerald-600 to-teal-600 hover:from-[#006332] hover:via-emerald-700 hover:to-teal-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-[0_8px_24px_-4px_rgba(0,122,62,0.4)] hover:shadow-[0_12px_28px_-4px_rgba(0,122,62,0.5)] cursor-pointer group active:scale-[0.99]"
+                  >
+                    {isLoggingIn ? (
+                      <>
+                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        <span>Authenticating Session...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Authenticate Session</span>
+                        <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Protected by Indus Secure Network</span>
+                  <span className="font-mono text-emerald-700 font-semibold">TLS 1.3 • Active</span>
+                </div>
+              </div>
             </div>
-
-
           </motion.div>
+          )
         ) : selectedState !== 'West Bengal' ? (
           <div className="w-full max-w-2xl mx-auto my-12 bg-white rounded-3xl border border-slate-200/90 p-8 sm:p-10 shadow-sm flex flex-col items-center text-center gap-4 animate-in fade-in duration-300">
             <div className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-200 text-slate-500 flex items-center justify-center">
@@ -1494,52 +1806,52 @@ export default function App() {
             </button>
           </div>
         ) : (
-          <div className="flex flex-col md:flex-row w-full max-w-7xl mx-auto">
-            {/* Premium Sidebar */}
-            <aside className="hidden md:flex w-64 flex-col gap-6 shrink-0 py-8 border-r border-slate-200 pr-8">
+          <div className="flex flex-col md:flex-row w-full max-w-7xl mx-auto gap-6 md:gap-8 items-start">
+            {/* Premium Sidebar Card */}
+            <aside className="hidden md:flex w-72 flex-col gap-5 shrink-0 bg-white/95 backdrop-blur-md border border-slate-200/80 rounded-3xl p-5 shadow-[0_12px_40px_-15px_rgba(15,23,42,0.07)] sticky top-24">
               {/* User Profile Card */}
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white font-display font-bold text-xl shadow-lg shadow-emerald-500/20 shrink-0">
+              <div className="flex flex-col gap-4 p-4 rounded-2xl bg-slate-50/90 border border-slate-200/70">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#007a3e] to-emerald-600 flex items-center justify-center text-white font-display font-bold text-lg shadow-md shadow-emerald-600/20 shrink-0">
                     M
                   </div>
-                  <div className="flex flex-col">
-                    <span className="text-slate-900 font-bold text-sm">Milan Biswas</span>
-                    <span className="text-slate-500 text-xs font-medium">Indus@Milan@2026</span>
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-slate-900 font-bold text-sm truncate">Milan Biswas</span>
+                    <span className="text-slate-500 text-[11px] font-mono truncate">Indus@Milan@2026</span>
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-2 mt-1 px-1">
+                <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-200/70">
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-slate-500">DOB</span>
-                    <span className="font-semibold text-slate-700">02/01/1984</span>
+                    <span className="font-semibold text-slate-800 font-mono">02/01/1984</span>
                   </div>
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-slate-500">ID Document</span>
-                    <span className="font-semibold text-slate-700">**** 1162</span>
+                    <span className="font-semibold text-slate-800 font-mono">**** 1162</span>
                   </div>
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-slate-500">CKYC No.</span>
-                    <span className="font-semibold text-slate-700">7998643-233976</span>
+                    <span className="font-semibold text-slate-800 font-mono">7998643-233976</span>
                   </div>
                 </div>
 
-                <div className="border-t border-slate-200/50 pt-4 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-400">Operator Status</span>
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)] animate-pulse" />
-                    <span className="text-xs font-bold text-emerald-700">Active Node</span>
+                <div className="border-t border-slate-200/70 pt-3 flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-500">Operator Status</span>
+                  <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-100/80 border border-emerald-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <span className="text-[11px] font-bold text-emerald-800">Active Node</span>
                   </div>
                 </div>
               </div>
 
               {/* Navigation Menu (Hidden on Mobile) */}
-              <nav className="hidden md:flex flex-col gap-0.5 w-full pt-2">
-                <span className="text-[11px] font-bold text-slate-400/80 px-3 mb-2 block uppercase tracking-wider">Menu</span>
+              <nav className="hidden md:flex flex-col gap-1 w-full">
+                <span className="text-[10px] font-extrabold text-slate-400 px-3 mb-1 block uppercase tracking-widest">Navigation</span>
                 <button
                   type="button"
                   onClick={() => navigateTo('info')}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm w-full text-left ${activeSidebarTab === 'info' ? 'bg-emerald-50 text-[#007a3e] font-bold' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all text-sm w-full text-left cursor-pointer ${activeSidebarTab === 'info' ? 'bg-gradient-to-r from-[#007a3e] to-emerald-600 text-white font-bold shadow-sm shadow-emerald-600/20' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
                 >
                   <UserCheck className="w-4 h-4" />
                   <span>Info</span>
@@ -1547,7 +1859,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigateTo('document')}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm w-full text-left ${activeSidebarTab === 'document' ? 'bg-emerald-50 text-[#007a3e] font-bold' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all text-sm w-full text-left cursor-pointer ${activeSidebarTab === 'document' ? 'bg-gradient-to-r from-[#007a3e] to-emerald-600 text-white font-bold shadow-sm shadow-emerald-600/20' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
                 >
                   <FileCheck className="w-4 h-4" />
                   <span>Document</span>
@@ -1556,7 +1868,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => navigateTo('agreement', undefined, { agreementSub: agreementSubTab })}
-                    className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm w-full text-left ${activeSidebarTab === 'agreement' ? 'bg-emerald-50 text-[#007a3e] font-bold' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
+                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all text-sm w-full text-left cursor-pointer ${activeSidebarTab === 'agreement' ? 'bg-gradient-to-r from-[#007a3e] to-emerald-600 text-white font-bold shadow-sm shadow-emerald-600/20' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
                   >
                     <ScrollText className="w-4 h-4" />
                     <span>Agreement & Roles</span>
@@ -1596,7 +1908,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigateTo('license')}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm w-full text-left ${activeSidebarTab === 'license' ? 'bg-emerald-50 text-[#007a3e] font-bold' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all text-sm w-full text-left cursor-pointer ${activeSidebarTab === 'license' ? 'bg-gradient-to-r from-[#007a3e] to-emerald-600 text-white font-bold shadow-sm shadow-emerald-600/20' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
                 >
                   <FileBadge className="w-4 h-4" />
                   <span>License</span>
@@ -1605,12 +1917,12 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => navigateTo('payments', paymentSubTab)}
-                    className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm w-full text-left ${activeSidebarTab === 'payments' ? 'bg-emerald-50 text-[#007a3e] font-bold' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
+                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all text-sm w-full text-left cursor-pointer ${activeSidebarTab === 'payments' ? 'bg-gradient-to-r from-[#007a3e] to-emerald-600 text-white font-bold shadow-sm shadow-emerald-600/20' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
                   >
                     <CreditCard className="w-4 h-4" />
                     <span>Payments</span>
                     {tierInstallmentStage === 'fully_paid' ? (
-                      <span className="ml-auto flex items-center justify-center px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-bold tracking-wide">
+                      <span className={`ml-auto flex items-center justify-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide ${activeSidebarTab === 'payments' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'}`}>
                         PAID
                       </span>
                     ) : !isContractCancelled && !paymentSuccessId ? (
@@ -1682,7 +1994,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigateTo('cryptography')}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm w-full text-left ${activeSidebarTab === 'cryptography' ? 'bg-emerald-50 text-[#007a3e] font-bold' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all text-sm w-full text-left cursor-pointer ${activeSidebarTab === 'cryptography' ? 'bg-gradient-to-r from-[#007a3e] to-emerald-600 text-white font-bold shadow-sm shadow-emerald-600/20' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
                 >
                   <Lock className="w-4 h-4" />
                   <span>Profile Security</span>
@@ -1723,7 +2035,7 @@ export default function App() {
             </aside>
 
             {/* Main Content Area */}
-            <div className="flex-1 min-w-0 flex flex-col gap-6 py-6 md:py-8 md:pl-8">
+            <div className="flex-1 min-w-0 flex flex-col gap-6 py-2 md:py-0">
               {selectedItem && (
                 <>
                   {/* Outstanding Payment Alert Tracker */}
@@ -1862,43 +2174,63 @@ export default function App() {
                       <>
                         {activeSidebarTab === 'info' && (
                           <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                            {/* Premium Header Profile Overview */}
-                            <div className="border-b border-slate-200 pb-8 mb-4 flex flex-col gap-6">
-                              
-                              <div className="relative z-10 flex flex-col md:flex-row md:items-start justify-between gap-6">
-                                <div className="flex flex-col gap-2">
-                                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50/80 text-emerald-700 text-[11px] font-bold tracking-wide border border-emerald-100 w-fit shadow-sm">
-                                    <Check className="w-3.5 h-3.5" /> REGISTERED PROFILE
-                                  </span>
-                                  <h2 className="text-3xl md:text-4xl font-display font-bold text-slate-900 tracking-tight mt-2">
-                                    {selectedItem.name}
-                                  </h2>
-                                  <span className="text-slate-500 font-mono text-sm">
-                                    ID: <span className="font-bold text-slate-700">{selectedItem.id}</span>
-                                  </span>
-                                </div>
-                                <div className="flex flex-col items-start md:items-end gap-1 text-sm font-semibold">
-                                  <span className="text-slate-400 text-xs font-medium">Status</span>
-                                  <span className="text-emerald-600 font-bold">{selectedItem.status}</span>
+                            {/* Premium Executive Profile Overview Card */}
+                            <div className="rounded-3xl bg-white border border-slate-200/80 shadow-[0_14px_45px_-15px_rgba(15,23,42,0.08)] overflow-hidden">
+                              {/* Top Executive Banner */}
+                              <div className="bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 text-white p-6 sm:p-7 relative overflow-hidden">
+                                <div className="absolute -top-20 -right-20 w-56 h-56 rounded-full bg-emerald-500/15 blur-3xl pointer-events-none" />
+                                <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
+                                  <div className="flex flex-col gap-2">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold uppercase tracking-widest border border-emerald-400/30 w-fit">
+                                        <Check className="w-3 h-3" /> Registered Profile
+                                      </span>
+                                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-slate-200 text-[10px] font-bold border border-white/10">
+                                        New RSPD Protocol
+                                      </span>
+                                    </div>
+                                    <h2 className="text-2xl sm:text-4xl font-display font-bold text-white tracking-tight mt-1">
+                                      {selectedItem.name}
+                                    </h2>
+                                    <span className="text-slate-400 font-mono text-xs sm:text-sm">
+                                      ID: <span className="font-bold text-emerald-300">{selectedItem.id}</span>
+                                    </span>
+                                  </div>
+
+                                  <div className="flex flex-col items-start md:items-end gap-2">
+                                    <span className="text-[10px] uppercase tracking-widest text-slate-400 font-bold">
+                                      Account Status
+                                    </span>
+                                    <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-extrabold tracking-wide">
+                                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                                      {selectedItem.status}
+                                    </span>
+                                  </div>
                                 </div>
                               </div>
 
-                              <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[1fr_1fr_1fr_1.15fr_0.75fr_1.8fr] gap-4 mt-4 pt-6 border-t border-slate-200/50">
+                              {/* Bottom Metadata Tiles */}
+                              <div className="p-5 sm:p-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[1fr_1fr_1fr_1.15fr_0.8fr_1.9fr] gap-3.5 bg-white">
                                 {Object.entries(selectedItem.specifications).slice(0, 4).map(([key, value], idx) => (
-                                  <div key={idx} className="flex flex-col gap-1">
-                                    <span className="text-xs font-medium text-slate-500">{key}</span>
-                                    <span className="text-sm font-bold text-slate-800 truncate">{value}</span>
+                                  <div
+                                    key={idx}
+                                    className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/70 flex flex-col justify-between gap-1"
+                                  >
+                                    <span className="text-[11px] font-semibold text-slate-500">{key}</span>
+                                    <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">{value}</span>
                                   </div>
                                 ))}
-                                <div className="flex flex-col gap-1">
-                                  <span className="text-xs font-medium text-slate-500">Active Contract</span>
-                                  <span className="text-sm font-bold text-[#007a3e] flex items-center gap-1.5">
+
+                                <div className="p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 flex flex-col justify-between gap-1">
+                                  <span className="text-[11px] font-semibold text-emerald-800">Active Contract</span>
+                                  <span className="text-xs sm:text-sm font-bold text-[#007a3e] flex items-center gap-1.5">
                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                                     <span>Tier 2</span>
                                   </span>
                                 </div>
-                                <div className="flex flex-col items-start gap-1.5 min-w-0">
-                                  <span className="text-xs font-medium text-slate-500">Estimated Opening Date</span>
+
+                                <div className="col-span-2 sm:col-span-3 lg:col-span-1 p-3.5 rounded-2xl bg-amber-50/50 border border-amber-200/80 flex flex-col items-start justify-between gap-2 min-w-0">
+                                  <span className="text-[11px] font-semibold text-amber-900">Estimated Opening Date</span>
                                   <div className="flex items-start gap-2">
                                     <div className="relative flex items-center justify-center w-5 h-5 shrink-0 mt-0.5">
                                       <motion.span
@@ -1914,14 +2246,14 @@ export default function App() {
                                         <Clock className="w-3 h-3" />
                                       </motion.div>
                                     </div>
-                                    <span className="text-sm font-bold text-slate-800 leading-snug">
+                                    <span className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
                                       It is estimated that the First Half will open in 2027.
                                     </span>
                                   </div>
                                   <button
                                     type="button"
                                     onClick={openOpeningSchedule}
-                                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#007a3e] hover:text-emerald-800 border border-emerald-200/90 text-xs font-bold transition-all cursor-pointer shadow-2xs hover:shadow-xs active:scale-95 whitespace-nowrap shrink-0"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 text-[#007a3e] hover:text-emerald-800 border border-emerald-200 text-xs font-bold transition-all cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap shrink-0"
                                     title="Click to view explanation"
                                   >
                                     <span>Explanation</span>
@@ -1929,6 +2261,69 @@ export default function App() {
                                   </button>
                                 </div>
                               </div>
+                            </div>
+
+                            {/* Quick Overview KPI Strip */}
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                              <button
+                                type="button"
+                                onClick={() => navigateTo('payments', 'history')}
+                                className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md hover:border-emerald-300 transition-all text-left flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Total Cleared</span>
+                                  <Wallet className="w-4 h-4 text-emerald-600 group-hover:scale-110 transition-transform" />
+                                </div>
+                                <span className="text-lg sm:text-xl font-black font-mono text-slate-900">₹3,73,500</span>
+                                <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
+                                  10 Transactions <ArrowRight className="w-3 h-3" />
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={openMilestonesView}
+                                className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md hover:border-emerald-300 transition-all text-left flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Site Progress</span>
+                                  <TrendingUp className="w-4 h-4 text-emerald-600 group-hover:scale-110 transition-transform" />
+                                </div>
+                                <span className="text-lg sm:text-xl font-black font-mono text-[#007a3e]">85%</span>
+                                <span className="text-[11px] text-slate-600 font-semibold flex items-center gap-1">
+                                  View Milestones <ArrowRight className="w-3 h-3" />
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => navigateTo('license')}
+                                className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md hover:border-emerald-300 transition-all text-left flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Commercial Licenses</span>
+                                  <FileBadge className="w-4 h-4 text-indigo-600 group-hover:scale-110 transition-transform" />
+                                </div>
+                                <span className="text-lg sm:text-xl font-black font-mono text-slate-900">9 Active</span>
+                                <span className="text-[11px] text-indigo-700 font-semibold flex items-center gap-1">
+                                  Inspect Licenses <ArrowRight className="w-3 h-3" />
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => navigateTo('agreement', undefined, { agreementSub: 'rules' })}
+                                className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md hover:border-emerald-300 transition-all text-left flex flex-col gap-1.5 cursor-pointer group"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Court Agreement</span>
+                                  <Scale className="w-4 h-4 text-amber-600 group-hover:scale-110 transition-transform" />
+                                </div>
+                                <span className="text-lg sm:text-xl font-black font-mono text-amber-700">85%</span>
+                                <span className="text-[11px] text-amber-800 font-semibold flex items-center gap-1">
+                                  Final approval pending <ArrowRight className="w-3 h-3" />
+                                </span>
+                              </button>
                             </div>
 
                         {/* Agreement Revocation Notice Banner */}
