@@ -63,17 +63,21 @@ import IndusLogo from './components/IndusLogo';
 import IndiaGovEmblem from './components/IndiaGovEmblem';
 import OpeningScheduleView from './components/OpeningScheduleView';
 import MilestonesView from './components/MilestonesView';
+import SiteVisitProtocolView from './components/SiteVisitProtocolView';
 import { StandbyCompaniesModal, STANDBY_COMPANIES } from './components/StandbyCompaniesModal';
 import AdminPortal, {
   DEFAULT_OWNER_PROFILE,
   DEFAULT_REFUND_CONFIG,
   DEFAULT_SITE_SETTINGS,
+  DEFAULT_TIER_CHANGE_CONFIG,
   OwnerProfileData,
   ProfileUpdateRequest,
   SiteSettingsState,
+  TierChangeRequest,
 } from './components/AdminPortal';
 import MaintenanceView from './components/MaintenanceView';
 import LiveChatWidget, { isWithinLiveChatHours } from './components/LiveChatWidget';
+import UserInvestmentGraph from './components/UserInvestmentGraph';
 import { downloadTier2InvoicePdf, downloadNocCertificatePdf } from './utils/generateInvoicePdf';
 
 declare global {
@@ -85,19 +89,25 @@ declare global {
 
 type SidebarTab = 'info' | 'cryptography' | 'routing' | 'document' | 'payments' | 'agreement' | 'license';
 type PaymentSubTab = 'info' | 'invoice' | 'details' | 'upgrade' | 'history';
+type AgreementSubTab = 'rules' | 'companies';
 
 interface RouteState {
   tab: SidebarTab;
   paymentSub: PaymentSubTab;
+  agreementSub?: AgreementSubTab;
   showRevokeModal: boolean;
   showCertificate: boolean;
   showOpeningSchedule?: boolean;
   showMilestones?: boolean;
+  showSiteVisitProtocol?: boolean;
 }
 
 function parseStateFromPath(pathname: string): RouteState {
   const path = pathname.toLowerCase().replace(/\/$/, '') || '/';
   
+  if (path === '/site-visit-protocol' || path === '/visit-protocol' || path === '/site-visit') {
+    return { tab: 'cryptography', paymentSub: 'info', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false, showMilestones: false, showSiteVisitProtocol: true };
+  }
   if (path === '/milestones' || path === '/view-milestone' || path === '/milestone') {
     return { tab: 'info', paymentSub: 'info', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false, showMilestones: true };
   }
@@ -113,8 +123,11 @@ function parseStateFromPath(pathname: string): RouteState {
   if (path === '/document') {
     return { tab: 'document', paymentSub: 'info', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
   }
-  if (path === '/agreement') {
-    return { tab: 'agreement', paymentSub: 'info', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
+  if (path === '/agreement/companies' || path === '/agreement/companies-sponsors' || path === '/agreement/sponsors') {
+    return { tab: 'agreement', paymentSub: 'info', agreementSub: 'companies', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
+  }
+  if (path === '/agreement' || path === '/agreement/rules') {
+    return { tab: 'agreement', paymentSub: 'info', agreementSub: 'rules', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
   }
   if (path === '/license') {
     return { tab: 'license', paymentSub: 'info', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
@@ -146,7 +159,8 @@ function parseStateFromPath(pathname: string): RouteState {
   return { tab: 'info', paymentSub: 'info', showRevokeModal: false, showCertificate: false, showOpeningSchedule: false };
 }
 
-function getPathForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: { revokeModal?: boolean; certificateView?: boolean; openingSchedule?: boolean; milestones?: boolean }): string {
+function getPathForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: { revokeModal?: boolean; certificateView?: boolean; openingSchedule?: boolean; milestones?: boolean; siteVisitProtocol?: boolean; agreementSub?: AgreementSubTab }): string {
+  if (options?.siteVisitProtocol) return '/site-visit-protocol';
   if (options?.milestones) return '/milestones';
   if (options?.revokeModal) return '/revoke-contract';
   if (options?.certificateView) return '/document/certificate';
@@ -158,7 +172,7 @@ function getPathForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: 
     case 'document':
       return '/document';
     case 'agreement':
-      return '/agreement';
+      return options?.agreementSub === 'companies' ? '/agreement/companies' : '/agreement';
     case 'license':
       return '/license';
     case 'payments':
@@ -176,7 +190,8 @@ function getPathForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: 
   }
 }
 
-function getTitleForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: { revokeModal?: boolean; certificateView?: boolean; openingSchedule?: boolean; milestones?: boolean }): string {
+function getTitleForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?: { revokeModal?: boolean; certificateView?: boolean; openingSchedule?: boolean; milestones?: boolean; siteVisitProtocol?: boolean; agreementSub?: AgreementSubTab }): string {
+  if (options?.siteVisitProtocol) return 'Indus Limited | 95% Site Visit Protocol - Access Portal';
   if (options?.milestones) return 'Indus Limited | Project Milestones - Access Portal';
   if (options?.revokeModal) return 'Indus Limited | Revoke Contract - Access Portal';
   if (options?.certificateView) return 'Indus Limited | Certificate Warrant - Access Portal';
@@ -188,7 +203,9 @@ function getTitleForState(tab: SidebarTab, paymentSub?: PaymentSubTab, options?:
     case 'document':
       return 'Indus Limited | Document Verification - Access Portal';
     case 'agreement':
-      return 'Indus Limited | Agreement & Roles - Access Portal';
+      return options?.agreementSub === 'companies'
+        ? 'Indus Limited | Companies & Sponsors - Access Portal'
+        : 'Indus Limited | Agreement & Roles - Access Portal';
     case 'license':
       return 'Indus Limited | Commercial License Assessment - Access Portal';
     case 'payments':
@@ -351,8 +368,10 @@ export default function App() {
 
   const [activeSidebarTab, setActiveSidebarTab] = useState<SidebarTab>(initialRoute.tab);
   const [paymentSubTab, setPaymentSubTab] = useState<PaymentSubTab>(initialRoute.paymentSub);
+  const [agreementSubTab, setAgreementSubTab] = useState<AgreementSubTab>(initialRoute.agreementSub || 'rules');
   const [showOpeningSchedule, setShowOpeningSchedule] = useState<boolean>(initialRoute.showOpeningSchedule || false);
   const [showMilestones, setShowMilestones] = useState<boolean>(initialRoute.showMilestones || false);
+  const [showSiteVisitProtocol, setShowSiteVisitProtocol] = useState<boolean>(initialRoute.showSiteVisitProtocol || false);
   const [tierUpgradeSubmitted, setTierUpgradeSubmitted] = useState(true);
   const [selectedUpgradeTier, setSelectedUpgradeTier] = useState<'tier1' | 'tier2' | 'tier3'>('tier1');
   const [upgradeSubmittedTier, setUpgradeSubmittedTier] = useState<'tier1' | 'tier2' | 'tier3'>('tier1');
@@ -432,6 +451,7 @@ export default function App() {
   const [showCertificateView, setShowCertificateView] = useState(initialRoute.showCertificate);
   const [showPaymentBlockModal, setShowPaymentBlockModal] = useState(false);
   const [showRevokeContractModal, setShowRevokeContractModal] = useState(initialRoute.showRevokeModal);
+  const [revokeModalStep, setRevokeModalStep] = useState<'confirm' | 'calculating' | 'details'>('confirm');
   const [showStandbyCompaniesModal, setShowStandbyCompaniesModal] = useState(false);
   const [isContractCancelled, setIsContractCancelled] = useState(false);
   const [isLienAcknowledged, setIsLienAcknowledged] = useState(true);
@@ -471,6 +491,9 @@ export default function App() {
     }
     return false;
   });
+  const [showTierReqForm, setShowTierReqForm] = useState(false);
+  const [tierReqType, setTierReqType] = useState<'Upgrade to Tier 1' | 'Downgrade to Tier 3'>('Upgrade to Tier 1');
+  const [tierReqReason, setTierReqReason] = useState('');
   const [revokeSuccessMessage, setRevokeSuccessMessage] = useState(false);
   const [selectedRevokeItems, setSelectedRevokeItems] = useState<string[]>([
     'agreement_base',
@@ -571,12 +594,16 @@ export default function App() {
   const navigateTo = (
     tab: SidebarTab,
     paymentSub?: PaymentSubTab,
-    options?: { revokeModal?: boolean; certificateView?: boolean; openingSchedule?: boolean; milestones?: boolean; replace?: boolean }
+    options?: { revokeModal?: boolean; certificateView?: boolean; openingSchedule?: boolean; milestones?: boolean; siteVisitProtocol?: boolean; agreementSub?: AgreementSubTab; replace?: boolean }
   ) => {
     setActiveSidebarTab(tab);
     const effectivePaymentSub = paymentSub || (tab === 'payments' ? paymentSubTab : 'info');
     if (paymentSub) {
       setPaymentSubTab(paymentSub);
+    }
+    const effectiveAgreementSub = options?.agreementSub || (tab === 'agreement' ? agreementSubTab : 'rules');
+    if (options?.agreementSub) {
+      setAgreementSubTab(options.agreementSub);
     }
     if (options?.revokeModal !== undefined) {
       setShowRevokeContractModal(options.revokeModal);
@@ -594,18 +621,24 @@ export default function App() {
     } else {
       setShowMilestones(false);
     }
+    if (options?.siteVisitProtocol !== undefined) {
+      setShowSiteVisitProtocol(options.siteVisitProtocol);
+    } else {
+      setShowSiteVisitProtocol(false);
+    }
 
-    const targetPath = getPathForState(tab, effectivePaymentSub, options);
-    const targetTitle = getTitleForState(tab, effectivePaymentSub, options);
+    const navOptions = { ...options, agreementSub: effectiveAgreementSub };
+    const targetPath = getPathForState(tab, effectivePaymentSub, navOptions);
+    const targetTitle = getTitleForState(tab, effectivePaymentSub, navOptions);
     if (typeof document !== 'undefined') {
       document.title = targetTitle;
     }
 
     if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
       if (options?.replace) {
-        window.history.replaceState({ tab, paymentSub: effectivePaymentSub, options }, '', targetPath);
+        window.history.replaceState({ tab, paymentSub: effectivePaymentSub, options: navOptions }, '', targetPath);
       } else {
-        window.history.pushState({ tab, paymentSub: effectivePaymentSub, options }, '', targetPath);
+        window.history.pushState({ tab, paymentSub: effectivePaymentSub, options: navOptions }, '', targetPath);
       }
     }
   };
@@ -662,7 +695,32 @@ export default function App() {
     }
   };
 
+  const openSiteVisitProtocol = () => {
+    setShowSiteVisitProtocol(true);
+    setShowMilestones(false);
+    setShowOpeningSchedule(false);
+    if (typeof document !== 'undefined') {
+      document.title = getTitleForState(activeSidebarTab, paymentSubTab, { siteVisitProtocol: true });
+    }
+    if (typeof window !== 'undefined' && window.location.pathname !== '/site-visit-protocol') {
+      window.history.pushState(null, '', '/site-visit-protocol');
+    }
+  };
+
+  const closeSiteVisitProtocol = () => {
+    setShowSiteVisitProtocol(false);
+    setActiveSidebarTab('cryptography');
+    const targetPath = getPathForState('cryptography');
+    if (typeof document !== 'undefined') {
+      document.title = getTitleForState('cryptography');
+    }
+    if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+    }
+  };
+
   const openRevokeModal = () => {
+    setRevokeModalStep('confirm');
     setIsLienAcknowledged(false);
     setIsLicenseTransferRequested(true);
     setRevokeSuccessMessage(false);
@@ -759,15 +817,19 @@ export default function App() {
       const state = parseStateFromPath(window.location.pathname);
       setActiveSidebarTab(state.tab);
       setPaymentSubTab(state.paymentSub);
+      setAgreementSubTab(state.agreementSub || 'rules');
       setShowRevokeContractModal(state.showRevokeModal);
       setShowCertificateView(state.showCertificate);
       setShowOpeningSchedule(state.showOpeningSchedule || false);
       setShowMilestones(state.showMilestones || false);
+      setShowSiteVisitProtocol(state.showSiteVisitProtocol || false);
       document.title = getTitleForState(state.tab, state.paymentSub, {
         revokeModal: state.showRevokeModal,
         certificateView: state.showCertificate,
         openingSchedule: state.showOpeningSchedule,
-        milestones: state.showMilestones
+        milestones: state.showMilestones,
+        siteVisitProtocol: state.showSiteVisitProtocol,
+        agreementSub: state.agreementSub
       });
     };
 
@@ -781,7 +843,9 @@ export default function App() {
         revokeModal: initialRoute.showRevokeModal,
         certificateView: initialRoute.showCertificate,
         openingSchedule: initialRoute.showOpeningSchedule,
-        milestones: initialRoute.showMilestones
+        milestones: initialRoute.showMilestones,
+        siteVisitProtocol: initialRoute.showSiteVisitProtocol,
+        agreementSub: initialRoute.agreementSub
       });
     }
 
@@ -1111,8 +1175,8 @@ export default function App() {
         </div>
       </header>
 
-      {/* Important Announcement Ticker Bar */}
-      {isLoggedIn && selectedState === 'West Bengal' && (
+      {/* Important Announcement Ticker Bar (controlled from Admin Portal) */}
+      {siteSettings.importantTickerEnabled && isLoggedIn && selectedState === 'West Bengal' && (
         <div className="w-full bg-gradient-to-r from-slate-950 via-emerald-950 to-slate-950 text-white border-b border-emerald-800/60 px-4 sm:px-6 py-2 relative z-20 shadow-sm">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
             <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden">
@@ -1488,14 +1552,47 @@ export default function App() {
                   <FileCheck className="w-4 h-4" />
                   <span>Document</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => navigateTo('agreement')}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm w-full text-left ${activeSidebarTab === 'agreement' ? 'bg-emerald-50 text-[#007a3e] font-bold' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
-                >
-                  <ScrollText className="w-4 h-4" />
-                  <span>Agreement & Roles</span>
-                </button>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('agreement', undefined, { agreementSub: agreementSubTab })}
+                    className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm w-full text-left ${activeSidebarTab === 'agreement' ? 'bg-emerald-50 text-[#007a3e] font-bold' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
+                  >
+                    <ScrollText className="w-4 h-4" />
+                    <span>Agreement & Roles</span>
+                  </button>
+
+                  {/* Submenu under Agreement & Roles in Left Sidebar */}
+                  {activeSidebarTab === 'agreement' && (
+                    <div className="ml-6 mt-1 flex flex-col gap-1 border-l-2 border-emerald-300/80 pl-2.5 py-1 animate-in fade-in duration-200">
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('agreement', undefined, { agreementSub: 'rules' })}
+                        className={`text-xs py-1.5 px-2 rounded-lg text-left transition-colors font-medium flex items-center gap-2 cursor-pointer ${
+                          agreementSubTab === 'rules' ? 'bg-emerald-100/80 text-emerald-950 font-bold' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Scale className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Agreement & Rules</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('agreement', undefined, { agreementSub: 'companies' })}
+                        className={`text-xs py-1.5 px-2 rounded-lg text-left transition-colors font-medium flex items-center justify-between cursor-pointer ${
+                          agreementSubTab === 'companies' ? 'bg-emerald-100/80 text-emerald-950 font-bold' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Building2 className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Companies & Sponsors</span>
+                        </div>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          10
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => navigateTo('license')}
@@ -1751,7 +1848,9 @@ export default function App() {
 
                   {/* Tabbed Content Panel */}
                   <div className="flex flex-col gap-6">
-                    {showMilestones ? (
+                    {showSiteVisitProtocol ? (
+                      <SiteVisitProtocolView onBack={closeSiteVisitProtocol} />
+                    ) : showMilestones ? (
                       <MilestonesView onBack={closeMilestonesView} />
                     ) : showOpeningSchedule && selectedItem ? (
                       <OpeningScheduleView
@@ -1929,33 +2028,33 @@ export default function App() {
                                   </span>
                                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
                                     <Clock className="w-3 h-3 text-amber-700" />
-                                    Status: Processing (55%)
+                                    Status: Final approval pending (85%)
                                   </span>
                                 </div>
                                 <h5 className="text-sm font-bold text-slate-900 mb-1">
                                   Government Court Agreement Processing
                                 </h5>
                                 <p className="text-xs text-slate-600 leading-relaxed">
-                                  The company agreement is complete. The government court agreement proceedings, notarization, stamp duty, and magistrate registration have <strong className="text-slate-900">started and are currently processing (55% complete)</strong>.
+                                  The company agreement is complete. The government court agreement proceedings, notarization, stamp duty, and magistrate registration have <strong className="text-slate-900">started and are currently processing (85% complete)</strong>.
                                 </p>
                                 <div className="mt-2.5 p-2.5 rounded-xl bg-amber-100/70 border border-amber-300/80 text-[11px] font-semibold text-amber-950 flex items-center gap-2">
                                   <Scale className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                                  <span>Remark: Court Judge signature is pending.</span>
+                                  <span>Remark: Final approval pending.</span>
                                 </div>
                                 <div className="mt-3 flex flex-col gap-1.5">
                                   <div className="flex items-center justify-between text-[11px] font-bold">
                                     <span className="text-slate-500">Processing Progress</span>
-                                    <span className="font-mono text-amber-800">55%</span>
+                                    <span className="font-mono text-amber-800">85%</span>
                                   </div>
                                   <div className="w-full h-2 bg-amber-100 rounded-full overflow-hidden border border-amber-200/80">
-                                    <div className="h-full bg-amber-500 rounded-full" style={{ width: '55%' }}></div>
+                                    <div className="h-full bg-amber-500 rounded-full" style={{ width: '85%' }}></div>
                                   </div>
                                 </div>
                               </div>
                               <div className="pt-3 border-t border-amber-200/60 flex items-center justify-between text-xs">
                                 <span className="text-slate-500 font-medium">Current Status:</span>
                                 <span className="font-bold text-amber-900 bg-amber-100/80 px-2.5 py-0.5 rounded-md border border-amber-300 flex items-center gap-1">
-                                  Processing • 55% (Judge Signature Pending)
+                                  Final approval pending (85%)
                                 </span>
                               </div>
                             </div>
@@ -2061,16 +2160,38 @@ export default function App() {
                         {/* Page Header */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/60 pb-5">
                           <div className="flex flex-col gap-1">
-                            <div className="flex items-center gap-3 flex-wrap">
-                              <h3 className="text-xl font-display font-bold text-slate-900">Agreement & Roles</h3>
-                              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-xs flex items-center gap-1.5">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                Tier 2 Active • New RSPD Protocol
-                              </span>
-                            </div>
-                            <p className="text-xs text-slate-500">
-                              Rules, regulations, and governance obligations of your active Tier 2 agreement, alongside the 10 pre-approved standby companies.
-                            </p>
+                            {agreementSubTab === 'companies' ? (
+                              <>
+                                <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                  <span>Agreement & Roles</span>
+                                  <span>/</span>
+                                  <span className="text-emerald-700">Companies & Sponsors</span>
+                                </div>
+                                <div className="flex items-center gap-3 flex-wrap">
+                                  <h3 className="text-xl font-display font-bold text-slate-900">Companies & Sponsors</h3>
+                                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-xs flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                    10 Pre-Approved Companies
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-500">
+                                  Escrow and solvency cleared standby corporate sponsors authorized for handover under your Tier 2 agreement.
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <div className="flex items-center gap-3 flex-wrap">
+                                  <h3 className="text-xl font-display font-bold text-slate-900">Agreement & Roles</h3>
+                                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-xs flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                    Tier 2 Active • New RSPD Protocol
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-500">
+                                  Rules, regulations, and governance obligations of your active Tier 2 agreement.
+                                </p>
+                              </>
+                            )}
                           </div>
                         </div>
 
@@ -2087,6 +2208,8 @@ export default function App() {
                           </div>
                         )}
 
+                        {agreementSubTab === 'rules' && (
+                        <>
                         {/* SECTION 1: ACTIVE AGREEMENT RULES & REGULATIONS */}
                         <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-xs flex flex-col gap-6">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -2195,6 +2318,14 @@ export default function App() {
                           </div>
                         </div>
 
+                        {/* SECTION 1B: USER INVESTMENT GRAPH */}
+                        <UserInvestmentGraph />
+
+                        </>
+                        )}
+
+                        {agreementSubTab === 'companies' && (
+                        <>
                         {/* SECTION 2: 10 PRE-APPROVED COMPANIES LIST */}
                         <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-xs flex flex-col gap-5">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -2254,6 +2385,8 @@ export default function App() {
                             ))}
                           </div>
                         </div>
+                        </>
+                        )}
                       </div>
                     )}
 
@@ -2535,12 +2668,29 @@ export default function App() {
                                 </div>
                               </div>
 
-                              {/* Refund Status & Amount Card */}
+                              {/* Refund Status & Amount Card (Supports Multiple Refunds) */}
                               {(() => {
                                 const refundCfg = siteSettings.refundConfig || DEFAULT_REFUND_CONFIG;
-                                const isActiveRefund = refundCfg.refundEnabled && refundCfg.refundAmount > 0;
+                                const refundItems =
+                                  refundCfg.refunds && refundCfg.refunds.length > 0
+                                    ? refundCfg.refunds
+                                    : refundCfg.refundAmount > 0
+                                    ? [
+                                        {
+                                          id: 'REF-LEGACY-1',
+                                          amount: refundCfg.refundAmount,
+                                          status: refundCfg.refundStatus,
+                                          reference: refundCfg.refundReference,
+                                          note: refundCfg.refundNote,
+                                          date: '2026',
+                                        },
+                                      ]
+                                    : [];
+                                const isActiveRefund = refundCfg.refundEnabled && refundItems.length > 0;
+                                const totalRefundAmount = isActiveRefund
+                                  ? refundItems.reduce((sum, r) => sum + r.amount, 0)
+                                  : 0;
                                 const steps: Array<'Initiated' | 'Processing' | 'Credit'> = ['Initiated', 'Processing', 'Credit'];
-                                const activeStepIdx = steps.indexOf(refundCfg.refundStatus);
 
                                 return (
                                   <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col gap-4">
@@ -2554,85 +2704,103 @@ export default function App() {
                                             Treasury Refund Desk
                                           </span>
                                           <h4 className="text-sm sm:text-base font-bold text-slate-900">
-                                            Refund
+                                            Refund {isActiveRefund ? `(${refundItems.length})` : ''}
                                           </h4>
                                         </div>
                                       </div>
 
                                       <div className="flex items-center gap-2.5 flex-wrap">
-                                        {isActiveRefund && (
-                                          <span className="text-[11px] font-mono text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
-                                            {refundCfg.refundReference}
-                                          </span>
-                                        )}
-                                        <span
-                                          className={`px-3 py-1 rounded-full text-[11px] font-extrabold border ${
-                                            !isActiveRefund
-                                              ? 'bg-slate-100 text-slate-600 border-slate-200'
-                                              : refundCfg.refundStatus === 'Credit'
-                                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                              : refundCfg.refundStatus === 'Processing'
-                                              ? 'bg-amber-100 text-amber-900 border-amber-300'
-                                              : 'bg-blue-50 text-blue-800 border-blue-200'
-                                          }`}
-                                        >
-                                          {isActiveRefund ? `Status: ${refundCfg.refundStatus}` : 'No Active Refund'}
+                                        <span className="text-sm sm:text-base font-black font-mono text-slate-900 bg-slate-50 px-3 py-1 rounded-xl border border-slate-200">
+                                          Total: {formatINR(totalRefundAmount)}.00
                                         </span>
                                       </div>
                                     </div>
 
-                                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                                      <div className="flex flex-col gap-1">
-                                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                                          Refund Amount
-                                        </span>
+                                    {!isActiveRefund ? (
+                                      <div className="flex flex-col gap-1 py-2">
                                         <span className="text-2xl sm:text-3xl font-black font-mono text-slate-900">
-                                          {formatINR(isActiveRefund ? refundCfg.refundAmount : 0)}.00
+                                          ₹0.00
                                         </span>
                                         <span className="text-xs text-slate-500">
-                                          {isActiveRefund
-                                            ? refundCfg.refundNote
-                                            : 'No refund has been initiated for your account yet.'}
+                                          No refund has been initiated for your account yet.
                                         </span>
                                       </div>
-
-                                      {/* 3-Step Refund Progress Tracker: Initiated -> Processing -> Credit */}
-                                      <div className="flex items-center gap-2 sm:gap-3 bg-slate-50 border border-slate-200/80 rounded-2xl p-3 sm:px-4 shrink-0">
-                                        {steps.map((step, idx) => {
-                                          const isCompletedOrCurrent = isActiveRefund && idx <= activeStepIdx;
-                                          const isCurrent = isActiveRefund && idx === activeStepIdx;
+                                    ) : (
+                                      <div className="flex flex-col gap-3">
+                                        {refundItems.map((item) => {
+                                          const activeStepIdx = steps.indexOf(item.status);
                                           return (
-                                            <React.Fragment key={step}>
-                                              <div className="flex items-center gap-1.5">
-                                                <span
-                                                  className={`w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center border ${
-                                                    isCompletedOrCurrent
-                                                      ? 'bg-[#007a3e] text-white border-[#007a3e]'
-                                                      : 'bg-white text-slate-400 border-slate-300'
-                                                  } ${isCurrent ? 'ring-2 ring-emerald-200' : ''}`}
-                                                >
-                                                  {isCompletedOrCurrent ? <Check className="w-3 h-3 stroke-[3]" /> : idx + 1}
+                                            <div
+                                              key={item.id}
+                                              className="p-4 rounded-2xl bg-slate-50/70 border border-slate-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                                            >
+                                              <div className="flex flex-col gap-1">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                  <span className="text-[11px] font-mono font-bold text-slate-700 bg-white px-2.5 py-0.5 rounded-lg border border-slate-200">
+                                                    {item.reference}
+                                                  </span>
+                                                  <span className="text-[11px] font-mono text-slate-400">
+                                                    {item.date}
+                                                  </span>
+                                                  <span
+                                                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                                                      item.status === 'Credit'
+                                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                                        : item.status === 'Processing'
+                                                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                                        : 'bg-blue-50 text-blue-800 border-blue-200'
+                                                    }`}
+                                                  >
+                                                    {item.status}
+                                                  </span>
+                                                </div>
+                                                <span className="text-xl sm:text-2xl font-black font-mono text-slate-900 mt-0.5">
+                                                  {formatINR(item.amount)}.00
                                                 </span>
-                                                <span
-                                                  className={`text-xs font-bold ${
-                                                    isCompletedOrCurrent ? 'text-slate-900' : 'text-slate-400'
-                                                  }`}
-                                                >
-                                                  {step}
-                                                </span>
+                                                <span className="text-xs text-slate-500">{item.note}</span>
                                               </div>
-                                              {idx < steps.length - 1 && (
-                                                <div
-                                                  className={`w-4 sm:w-6 h-0.5 rounded-full ${
-                                                    isActiveRefund && idx < activeStepIdx ? 'bg-[#007a3e]' : 'bg-slate-200'
-                                                  }`}
-                                                />
-                                              )}
-                                            </React.Fragment>
+
+                                              {/* 3-Step Refund Progress Tracker: Initiated -> Processing -> Credit */}
+                                              <div className="flex items-center gap-2 sm:gap-3 bg-white border border-slate-200/80 rounded-2xl p-3 sm:px-4 shrink-0 self-start lg:self-auto">
+                                                {steps.map((step, idx) => {
+                                                  const isCompletedOrCurrent = idx <= activeStepIdx;
+                                                  const isCurrent = idx === activeStepIdx;
+                                                  return (
+                                                    <React.Fragment key={step}>
+                                                      <div className="flex items-center gap-1.5">
+                                                        <span
+                                                          className={`w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center border ${
+                                                            isCompletedOrCurrent
+                                                              ? 'bg-[#007a3e] text-white border-[#007a3e]'
+                                                              : 'bg-white text-slate-400 border-slate-300'
+                                                          } ${isCurrent ? 'ring-2 ring-emerald-200' : ''}`}
+                                                        >
+                                                          {isCompletedOrCurrent ? <Check className="w-3 h-3 stroke-[3]" /> : idx + 1}
+                                                        </span>
+                                                        <span
+                                                          className={`text-xs font-bold ${
+                                                            isCompletedOrCurrent ? 'text-slate-900' : 'text-slate-400'
+                                                          }`}
+                                                        >
+                                                          {step}
+                                                        </span>
+                                                      </div>
+                                                      {idx < steps.length - 1 && (
+                                                        <div
+                                                          className={`w-4 sm:w-6 h-0.5 rounded-full ${
+                                                            idx < activeStepIdx ? 'bg-[#007a3e]' : 'bg-slate-200'
+                                                          }`}
+                                                        />
+                                                      )}
+                                                    </React.Fragment>
+                                                  );
+                                                })}
+                                              </div>
+                                            </div>
                                           );
                                         })}
                                       </div>
-                                    </div>
+                                    )}
                                   </div>
                                 );
                               })()}
@@ -3362,1260 +3530,213 @@ export default function App() {
                           </div>
                         )}
 
-                        {/* SUB-TAB 3: UPGRADE TIER */}
-                        {paymentSubTab === 'upgrade' && (
-                          <div className="flex flex-col gap-8 animate-in fade-in duration-300">
-                            {/* Breadcrumb & Navigation Header */}
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 pb-5">
-                              <div>
-                                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-600 mb-1">
-                                  <span>Payments</span>
-                                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                                  <span>Contract Tier Protocol & Institutional Comparison</span>
-                                </div>
-                                <h3 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                                  <span>Compare Contract Tiers & Protocol Upgrade</span>
-                                </h3>
-                                <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-3xl leading-relaxed">
-                                  Detailed multi-tier comparison of Indus Limited's 3 contractual frameworks. Evaluate company Chartered Accountant (CA) allocation, statutory tax filings (MNOP, PPOP, GST, ITR, PT, Revenue 3R), corporate indemnity, and operational governance.
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-2.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => navigateTo('payments', 'details')}
-                                  className="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
-                                >
-                                  <span>← Back to Expense Schedule</span>
-                                </button>
-                              </div>
-                            </div>
+                        {/* SUB-TAB 3: UPGRADE TIER (LOCKED + ADMIN-CONTROLLED REQUEST) */}
+                        {paymentSubTab === 'upgrade' && (() => {
+                          const tierCfg = siteSettings.tierChangeConfig || DEFAULT_TIER_CHANGE_CONFIG;
+                          const existingReq = tierCfg.tierRequest;
 
-                            {/* Status Indicator Bar */}
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                              <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-2xl p-4 flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                                  <Check className="w-5 h-5 stroke-[2.5]" />
-                                </div>
-                                <div>
-                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 block">Active Contract</span>
-                                  <span className="text-sm font-bold text-slate-900">Tier 2 (₹2,70,000)</span>
-                                  <span className="text-[11px] text-slate-500 block">RSPD Protocol (Active & Paid)</span>
-                                </div>
-                              </div>
+                          const handleSubmitTierChangeRequest = async (e: React.FormEvent) => {
+                            e.preventDefault();
+                            if (!tierCfg.allowTierChangeRequest) return;
+                            const newReq: TierChangeRequest = {
+                              id: `TIER-REQ-${Date.now()}`,
+                              requestedType: tierReqType,
+                              reason: tierReqReason.trim() || `Operator requested ${tierReqType}`,
+                              submittedAt: new Date().toLocaleString('en-IN'),
+                              status: 'Pending',
+                            };
+                            const nextSettings: SiteSettingsState = {
+                              ...siteSettings,
+                              tierChangeConfig: {
+                                ...tierCfg,
+                                tierRequest: newReq,
+                              },
+                            };
+                            await handleUpdateSiteSettings(nextSettings);
+                            setShowTierReqForm(false);
+                            setTierReqReason('');
 
-                              <div className="bg-blue-50/80 border border-blue-200/80 rounded-2xl p-4 flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
-                                  <Clock className="w-5 h-5" />
-                                </div>
-                                <div>
-                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-800 block">Review SLA</span>
-                                  <span className="text-sm font-bold text-slate-900">3 to 7 Days Review</span>
-                                  <span className="text-[11px] text-slate-500 block">Administrative Board Approval</span>
-                                </div>
-                              </div>
+                            void fetch('/api/site/tier-request', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ tierRequest: newReq }),
+                            }).catch(() => {});
+                          };
 
-                              <div className="bg-purple-50/80 border border-purple-200/80 rounded-2xl p-4 flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
-                                  <UserCheck className="w-5 h-5" />
-                                </div>
-                                <div>
-                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-800 block">Verified Operator</span>
-                                  <span className="text-sm font-bold text-slate-900">Milan Biswas</span>
-                                  <span className="text-[11px] text-slate-500 block">Node: Indus@Milan@2026</span>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* 3 TIERS PRICING CARDS (COMPACT & CLEAN) */}
-                            <div>
-                              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3.5">
-                                <div>
-                                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Contract Packages</span>
-                                  <h4 className="text-base sm:text-lg font-bold text-slate-900">Three Contractual Tiers & Pricing</h4>
-                                </div>
-                                <span className="text-[11px] text-slate-500 font-medium">
-                                  All figures in INR (₹) • 3 to 7 days review window upon request
-                                </span>
-                              </div>
-
-                              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
-                                {/* CARD 1: TIER 3 (BASELINE / DOWNGRADE OPTION) */}
-                                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:border-slate-300 hover:shadow-md transition-all p-4 sm:p-5 flex flex-col justify-between relative group">
-                                  <div className="absolute -top-3 right-4 px-2.5 py-0.5 bg-slate-100 text-slate-700 border border-slate-200 text-[9px] font-extrabold rounded-full uppercase tracking-wider">
-                                    Baseline Contract
+                          return (
+                            <div className="flex flex-col gap-6 animate-in fade-in duration-300">
+                              {/* Current Tier Display */}
+                              <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white rounded-3xl p-6 sm:p-8 shadow-md border border-slate-700/60 flex flex-col md:flex-row md:items-center justify-between gap-6">
+                                <div className="flex flex-col gap-2">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center gap-1.5">
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      Current Active Tier
+                                    </span>
+                                    <span className="text-xs font-mono text-slate-300">
+                                      Operator: Milan Biswas (Indus@Milan@2026)
+                                    </span>
                                   </div>
-
-                                  <div>
-                                    <div className="flex items-center justify-between mb-1">
-                                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">Tier 3</span>
-                                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-extrabold uppercase border border-amber-300">
-                                        Strict Contract
-                                      </span>
-                                    </div>
-
-                                    <h5 className="text-base font-bold text-slate-900 mb-0.5">Self-Managed Operations</h5>
-                                    <p className="text-[11px] text-slate-500 mb-2 leading-snug">
-                                      Baseline independent setup. Operator manages all operations, revenues, returns, profits, and losses.
-                                    </p>
-
-                                    {/* Price Box */}
-                                    <div className="py-2 px-3 rounded-xl bg-slate-50 border border-slate-200/80 mb-2">
-                                      <div className="flex items-baseline justify-between gap-1">
-                                        <span className="text-2xl font-black text-slate-800 font-mono tracking-tight">₹1,40,000</span>
-                                        <span className="text-[9.5px] uppercase font-bold text-slate-600 bg-slate-200/80 px-1.5 py-0.5 rounded shrink-0">
-                                          Agreement Base
-                                        </span>
-                                      </div>
-                                      <span className="text-[10px] text-slate-500 font-medium block mt-0.5">
-                                        Baseline self-managed agreement
-                                      </span>
-                                    </div>
-
-                                    {/* Tenure Pill */}
-                                    <div className="flex items-center justify-between py-1 px-2.5 rounded-lg bg-slate-100 text-[10px] font-semibold text-slate-600 mb-2.5">
-                                      <span>Contract Tenure:</span>
-                                      <span className="font-bold text-rose-600">Extension Not Available</span>
-                                    </div>
-
-                                    {/* Features List */}
-                                    <div className="space-y-1.5 pb-2.5 border-b border-slate-100">
-                                      <div className="flex items-start gap-2 text-[11px] text-rose-700 leading-snug">
-                                        <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
-                                        <span><strong>Contract Extension:</strong> Not Available (Fixed Single Term)</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-rose-700 leading-snug">
-                                        <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
-                                        <span><strong>Ex-Service Support:</strong> Excluded / Not Available</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-rose-700 leading-snug">
-                                        <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
-                                        <span><strong>Extended Services:</strong> Excluded / Not Available</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-rose-700 leading-snug">
-                                        <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
-                                        <span><strong>No CA Provided:</strong> Company CA strictly excluded</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-rose-700 leading-snug">
-                                        <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
-                                        <span><strong>Milan Biswas Self-Files:</strong> MNOP, PPOP GST, ITC, ITR, PT, Revenue 3R</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-rose-700 leading-snug">
-                                        <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
-                                        <span><strong>Personal Liability:</strong> 100% legal & tribunal liability</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-rose-700 leading-snug bg-rose-50/70 p-1.5 rounded-lg border border-rose-200/70 font-semibold">
-                                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
-                                        <span><strong>Unauthorized Payments:</strong> All unauthorized payments must be made in Tier 3</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-slate-600 leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span>Commercial Bar & Restaurant premises allocation</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-slate-600 leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span>70% Owner profit sharing upon operations start</span>
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <div className="mt-3 pt-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => openTierRequestModal('tier3')}
-                                      className="w-full py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 hover:text-slate-900 font-bold text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-98"
-                                    >
-                                      <span>Downgrade to Tier 3 (Baseline)</span>
-                                      <ArrowDownRight className="w-3.5 h-3.5 text-slate-500" />
-                                    </button>
-                                    <p className="text-[9.5px] text-center text-slate-400 mt-1.5 font-medium">
-                                      Revert to baseline self-managed operations (No company CA)
-                                    </p>
-                                  </div>
+                                  <h3 className="text-2xl sm:text-3xl font-display font-bold text-white">
+                                    Tier 2 — Convenience-Based Contract
+                                  </h3>
+                                  <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
+                                    RSPD Protocol (Active &amp; Paid in Full) &bull; Contract Value: <strong className="text-white font-mono">₹2,70,000</strong> &bull; Tenure: <strong className="text-white">5 to 10 Years Validity</strong>.
+                                  </p>
                                 </div>
 
-                                {/* CARD 2: TIER 2 (ACTIVE) */}
-                                <div className="bg-white rounded-2xl border-2 border-emerald-500 shadow-sm p-4 sm:p-5 flex flex-col justify-between relative ring-2 ring-emerald-500/10">
-                                  <div className="absolute -top-3 right-4 px-2.5 py-0.5 bg-[#007a3e] text-white text-[9.5px] font-black rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                                    <span>Your Active Contract</span>
-                                  </div>
-
-                                  <div>
-                                    <div className="flex items-center justify-between mb-1">
-                                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">Tier 2</span>
-                                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold uppercase border border-emerald-200">
-                                        RSPD Protocol
-                                      </span>
-                                    </div>
-
-                                    <h5 className="text-base font-bold text-slate-900 mb-0.5">Convenience-Based Contract</h5>
-                                    <p className="text-[11px] text-slate-500 mb-2 leading-snug">
-                                      Contract tailored according to user convenience. Selected facilities & flexible CA advisory provided.
-                                    </p>
-
-                                    {/* Price Box */}
-                                    <div className="py-2 px-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80 mb-2">
-                                      <div className="flex items-baseline justify-between gap-1">
-                                        <span className="text-2xl font-black text-slate-900 font-mono tracking-tight">₹2,70,000</span>
-                                        <span className="text-[9.5px] uppercase font-bold text-emerald-800 bg-emerald-100/90 px-1.5 py-0.5 rounded shrink-0">
-                                          Active Contract
-                                        </span>
-                                      </div>
-                                      <span className="text-[10px] text-emerald-800 font-medium block mt-0.5">
-                                        Convenience Protocol (Active & Paid)
-                                      </span>
-                                    </div>
-
-                                    {/* Tenure Pill */}
-                                    <div className="flex items-center justify-between py-1 px-2.5 rounded-lg bg-emerald-50/60 text-[10px] font-semibold text-emerald-900 mb-2.5 border border-emerald-100">
-                                      <span>Contract Tenure:</span>
-                                      <span className="font-bold text-emerald-800">5 to 10 Years Validity</span>
-                                    </div>
-
-                                    {/* Features List */}
-                                    <div className="space-y-1.5 pb-2.5 border-b border-slate-100">
-                                      <div className="flex items-start gap-2 text-[11px] text-slate-800 font-semibold leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>Tenure:</strong> 5 to 10 Years Contract Validity</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-slate-700 leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>Flexible CA Advisory:</strong> On-demand corporate consultation</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-slate-700 leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>Shared Filing Overheads:</strong> Template & portal filing support</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-rose-700 leading-snug">
-                                        <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
-                                        <span><strong>Ex-Service Support:</strong> Excluded (Tier 1 Exclusive)</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-rose-700 leading-snug">
-                                        <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
-                                        <span><strong>Extended Services:</strong> Excluded (Tier 1 Exclusive)</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-rose-700 leading-snug">
-                                        <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
-                                        <span><strong>Court Agreement Deduction:</strong> Cannot be selected in Tier 2</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-slate-700 leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>Partial Legal Shield:</strong> Shared indemnity per addendum</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-emerald-900 leading-snug bg-emerald-50/70 p-1.5 rounded-lg border border-emerald-200/70 font-semibold">
-                                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>Unauthorized Payments:</strong> No unauthorized payments in Tier 2</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-slate-500 leading-snug">
-                                        <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                                        <span>Contract Status: <strong className="text-emerald-700">Active & Paid in Full</strong></span>
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <div className="mt-3 pt-1">
-                                    <div className="w-full py-2.5 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-300 font-bold text-xs text-center flex items-center justify-center gap-1.5">
-                                      <Check className="w-4 h-4 text-emerald-700 stroke-[2.5]" />
-                                      <span>Currently Active Contract (Tier 2 - RSPD Protocol)</span>
-                                    </div>
-                                    <p className="text-[9.5px] text-center text-emerald-700 mt-1.5 font-medium">
-                                      Tier 2 contract 100% formalized & fully settled
-                                    </p>
-                                  </div>
-                                </div>
-
-                                {/* CARD 3: TIER 1 (UPGRADE OPTION) */}
-                                <div className="bg-gradient-to-b from-indigo-50/50 via-white to-blue-50/30 rounded-2xl border-2 border-indigo-600 shadow-sm p-4 sm:p-5 flex flex-col justify-between relative ring-2 ring-indigo-500/10 group">
-                                  <div className="absolute -top-3 right-4 px-2.5 py-0.5 bg-gradient-to-r from-indigo-600 to-blue-600 text-white text-[9px] font-black rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1">
-                                    <Sparkles className="w-3 h-3 text-amber-300" />
-                                    <span>Upgrade Option • Full Corporate</span>
-                                  </div>
-
-                                  <div>
-                                    <div className="flex items-center justify-between mb-1">
-                                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">Tier 1</span>
-                                      <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[9px] font-extrabold uppercase">
-                                        PRSPD Protocol
-                                      </span>
-                                    </div>
-
-                                    <h5 className="text-base font-bold text-slate-900 mb-0.5">Full Company Facilities</h5>
-                                    <p className="text-[11px] text-slate-500 mb-2 leading-snug">
-                                      All facilities given by Indus Limited. Includes full corporate CA, automated filings & complete legal backing.
-                                    </p>
-
-                                    {/* Price Box */}
-                                    <div className="py-2 px-3 rounded-xl bg-indigo-50 border border-indigo-200/80 mb-2">
-                                      <div className="flex items-baseline justify-between gap-1">
-                                        <span className="text-2xl font-black text-indigo-950 font-mono tracking-tight">₹3,00,000</span>
-                                        <span className="text-[9.5px] uppercase font-bold text-indigo-700 bg-indigo-100/90 px-1.5 py-0.5 rounded shrink-0">
-                                          Contract Tier
-                                        </span>
-                                      </div>
-                                      <span className="text-[10px] text-indigo-700 font-medium block mt-0.5">
-                                        Complete Institutional Protocol investment
-                                      </span>
-                                    </div>
-
-                                    {/* Tenure Pill */}
-                                    <div className="flex items-center justify-between py-1 px-2.5 rounded-lg bg-indigo-100/80 text-[10px] font-semibold text-indigo-950 mb-2.5 border border-indigo-200/80">
-                                      <span>Contract Tenure:</span>
-                                      <span className="font-extrabold text-indigo-700">5 Yrs • Extendable to 20 Yrs</span>
-                                    </div>
-
-                                    {/* Features List */}
-                                    <div className="space-y-1.5 pb-2.5 border-b border-indigo-100">
-                                      <div className="flex items-start gap-2 text-[11px] text-indigo-950 font-bold leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>Contract Validity:</strong> 5 Years (Extendable up to 20 Years)</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-indigo-950 font-bold leading-snug bg-indigo-50/90 p-1.5 rounded-lg border border-indigo-200/70">
-                                        <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-                                        <span><strong>Ex-Service Support:</strong> Included (Full Corporate Ex-Service Protocols)</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-indigo-950 font-bold leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>Extended Services:</strong> Included (Exclusive Corporate Services Suite)</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-slate-800 font-medium leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>Full Company CA:</strong> Dedicated corporate Chartered Accountant</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-slate-800 font-medium leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>Court Agreement Deduction:</strong> Eligible & Deductible (- ₹11,500)</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-slate-800 font-medium leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>Automated Filings:</strong> MNOP, PPOP GST, ITC, ITR, PT, Revenue 3R</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-slate-800 font-medium leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>100% Corporate Indemnity:</strong> Zero personal liability for operator</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-indigo-950 font-bold leading-snug bg-indigo-50/90 p-1.5 rounded-lg border border-indigo-200/70">
-                                        <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>Unauthorized Payments:</strong> No unauthorized payments in Tier 1 (100% Corporate Shield)</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-slate-800 font-medium leading-snug">
-                                        <Check className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5 stroke-[2.5]" />
-                                        <span><strong>Priority Institutional Desk:</strong> Dedicated corporate account manager</span>
-                                      </div>
-                                      <div className="flex items-start gap-2 text-[11px] text-indigo-900 font-medium leading-snug">
-                                        <Clock className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
-                                        <span>Review turnaround: <strong>3 to 7 Days</strong> upon request</span>
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <div className="mt-3 pt-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => openTierRequestModal('tier1')}
-                                      className="w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 hover:from-indigo-700 hover:to-blue-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-98"
-                                    >
-                                      <span>Upgrade to Tier 1 (PRSPD Protocol)</span>
-                                      <ArrowUpRight className="w-3.5 h-3.5" />
-                                    </button>
-                                    <p className="text-[9.5px] text-center text-slate-400 mt-1.5 font-medium">
-                                      Requires Milan Biswas verification & 3–7 days review
-                                    </p>
-                                  </div>
-                                </div>
-                              </div>
-
-                              {/* COMPARISON CONTENT: UNAUTHORIZED PAYMENTS PROTOCOL */}
-                              <div className="mt-4 p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white border border-slate-700 shadow-md flex flex-col gap-4">
-                                <div className="flex items-center justify-between gap-3 flex-wrap border-b border-slate-700/80 pb-3">
-                                  <div className="flex items-center gap-3">
-                                    <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-400/30">
-                                      <ShieldAlert className="w-5 h-5" />
-                                    </div>
-                                    <div>
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                                          Payment Protocol Comparison
-                                        </span>
-                                        <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-rose-500/20 text-rose-300 border border-rose-400/30">
-                                          Contractual Mandate
-                                        </span>
-                                      </div>
-                                      <h4 className="text-sm sm:text-base font-bold text-white mt-0.5">
-                                        Unauthorized Payments Policy Comparison Across Tiers
-                                      </h4>
-                                    </div>
-                                  </div>
-                                  <span className="text-[11px] text-slate-400 font-mono">
-                                    Clause 4.19 • Payment Authorization Rules
+                                <div className="bg-emerald-900/40 border border-emerald-500/30 rounded-2xl p-4 flex flex-col items-start md:items-end gap-1 shrink-0">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                                    Contract Status
                                   </span>
+                                  <span className="text-lg font-black text-white">Tier 2 (Active)</span>
+                                  <span className="text-[11px] text-emerald-200 font-semibold">100% Settled</span>
                                 </div>
+                              </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                                  {/* Tier 3 Rule */}
-                                  <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-500/40 flex flex-col gap-2">
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-[11px] font-black uppercase tracking-wider text-rose-300 font-mono">
-                                        Tier 3 (Baseline / Downgrade)
-                                      </span>
-                                      <span className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-rose-600 text-white">
-                                        Operator Liable
-                                      </span>
-                                    </div>
-                                    <span className="text-sm font-bold text-rose-200">
-                                      All unauthorized payments must be made in Tier 3
-                                    </span>
-                                    <p className="text-xs text-rose-200/80 leading-relaxed">
-                                      Under the baseline self-managed agreement, company CA and legal backing are excluded. <strong>All unauthorized payments, irregular expenditures, penalties, or unapproved statutory levies must be made and settled in Tier 3 by Milan Biswas with 100% personal liability.</strong>
-                                    </p>
+                              {/* Tier Lock Notice & Admin-Controlled Request Button */}
+                              <div className="bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-xs flex flex-col gap-5">
+                                <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/80 border border-amber-200/90 flex items-start gap-3.5">
+                                  <div className="p-2.5 rounded-xl bg-amber-100 text-amber-800 shrink-0">
+                                    <Lock className="w-5 h-5" />
                                   </div>
-
-                                  {/* Tier 2 Rule */}
-                                  <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/40 flex flex-col gap-2">
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-[11px] font-black uppercase tracking-wider text-emerald-300 font-mono">
-                                        Tier 2 (Current Active Contract)
-                                      </span>
-                                      <span className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-emerald-600 text-white">
-                                        Active & Protected
-                                      </span>
-                                    </div>
-                                    <span className="text-sm font-bold text-emerald-200">
-                                      No unauthorized payments must be made in Tier 2
-                                    </span>
-                                    <p className="text-xs text-emerald-200/80 leading-relaxed">
-                                      Under Tier 2 convenience protocols, corporate accounting advisory oversight applies. <strong>No unauthorized payments must be made in Tier 2</strong>; all transactions are routed through scheduled authorized channels with shared indemnity.
-                                    </p>
-                                  </div>
-
-                                  {/* Tier 1 Rule */}
-                                  <div className="p-4 rounded-xl bg-indigo-950/40 border border-indigo-500/40 flex flex-col gap-2">
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-[11px] font-black uppercase tracking-wider text-indigo-300 font-mono">
-                                        Tier 1 (Upgrade Option)
-                                      </span>
-                                      <span className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-indigo-600 text-white">
-                                        100% Protected
-                                      </span>
-                                    </div>
-                                    <span className="text-sm font-bold text-indigo-200">
-                                      No unauthorized payments must be made in Tier 1
-                                    </span>
-                                    <p className="text-xs text-indigo-200/80 leading-relaxed">
-                                      Under Tier 1 full corporate facilities, dedicated Chartered Accountant management and 100% corporate legal indemnity are provided. <strong>No unauthorized payments must be made in Tier 1</strong> under any circumstances; complete institutional protection is active.
+                                  <div className="flex flex-col gap-1 text-xs sm:text-sm">
+                                    <strong className="font-bold text-amber-950">
+                                      Tier Upgrade &amp; Downgrade Locked
+                                    </strong>
+                                    <p className="text-amber-900 leading-relaxed">
+                                      {tierCfg.tierLockMessage}
                                     </p>
                                   </div>
                                 </div>
-                              </div>
-                            </div>
 
-                            {/* REVIEW NOTICE CALLOUT BOX */}
-                            <div className="bg-gradient-to-r from-amber-50/90 via-orange-50/70 to-amber-50/90 rounded-2xl border border-amber-200/90 p-5 sm:p-6 shadow-xs flex items-start gap-4">
-                              <div className="p-3 rounded-xl bg-amber-100 text-amber-800 shrink-0 mt-0.5">
-                                <Clock className="w-6 h-6" />
-                              </div>
-                              <div className="flex flex-col gap-1.5">
-                                <h4 className="text-sm sm:text-base font-bold text-amber-950 flex items-center gap-2">
-                                  <span>Important: Tier Transition Review Timeline is 3 to 7 Days</span>
-                                </h4>
-                                <p className="text-xs sm:text-sm text-amber-900 leading-relaxed">
-                                  When you submit a request to upgrade to <strong className="font-bold">Tier 1 (₹3,00,000)</strong> or downgrade to <strong className="font-bold">Tier 3 (₹1,40,000)</strong>, it will take <strong className="font-bold underline decoration-amber-400">3 to 7 days to review</strong> by Indus Limited's Legal and Accounting Governance Committee. During these 3 to 7 days, your active operations continue under your current Tier 2 agreement. Upon approval, updated contract terms and filing schedules are activated.
-                                </p>
-                              </div>
-                            </div>
-
-                            {/* DETAILED 3-TIER COMPARISON TABLE */}
-                            <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-xs flex flex-col gap-6">
-                              <div>
-                                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Comprehensive Matrix</span>
-                                <h4 className="text-lg sm:text-xl font-bold text-slate-900 mt-0.5">
-                                  Detailed Feature-by-Feature Tier Comparison
-                                </h4>
-                                <p className="text-xs text-slate-500 mt-1">
-                                  Compare statutory, legal, accounting, and operational specifications side-by-side.
-                                </p>
-                              </div>
-
-                              <div className="overflow-x-auto">
-                                <table className="w-full text-left text-xs">
-                                  <thead>
-                                    <tr className="border-b-2 border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
-                                      <th className="py-3 px-4 w-1/3">Feature / Protocol Scope</th>
-                                      <th className="py-3 px-4 text-center bg-indigo-50/60 text-indigo-950 rounded-t-xl font-extrabold w-1/5">
-                                        <div>Tier 1 (Upgrade)</div>
-                                        <div className="text-[10px] font-bold text-indigo-600">₹3,00,000</div>
-                                      </th>
-                                      <th className="py-3 px-4 text-center bg-emerald-50/60 text-emerald-950 rounded-t-xl font-extrabold w-1/5">
-                                        <div>Tier 2 (Active Contract)</div>
-                                        <div className="text-[10px] font-bold text-emerald-700">₹2,70,000</div>
-                                      </th>
-                                      <th className="py-3 px-4 text-center text-slate-700 w-1/5">
-                                        <div>Tier 3 (Baseline / Downgrade)</div>
-                                        <div className="text-[10px] font-bold text-slate-500">₹1,40,000</div>
-                                      </th>
-                                    </tr>
-                                  </thead>
-
-                                  <tbody className="divide-y divide-slate-100 text-slate-700">
-                                    {/* SECTION 1: CA & LEGAL */}
-                                    <tr className="bg-slate-50 font-bold text-[10px] uppercase tracking-wider text-slate-500">
-                                      <td colSpan={4} className="py-2.5 px-4">
-                                        1. Chartered Accountant (CA) & Legal Backing
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Dedicated Company CA Provided
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-emerald-700">
-                                        <span className="inline-flex items-center gap-1">
-                                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                          <span>Included (100% Backed)</span>
-                                        </span>
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-purple-800 font-semibold">
-                                        Flexible / On-Demand
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-rose-600 font-bold">
-                                        <span className="inline-flex items-center gap-1">
-                                          <X className="w-3.5 h-3.5 stroke-[3]" />
-                                          <span>Excluded (No CA)</span>
-                                        </span>
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Corporate Legal Indemnity Shield
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-emerald-700">
-                                        100% Full Corporate Shield
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-slate-700">
-                                        Shared (Per Agreement)
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-rose-600 font-bold">
-                                        Zero (Milan Biswas Liable)
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Notice Audit & Tribunal Defense
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-emerald-700">
-                                        Full Corporate Legal Team
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-slate-700">
-                                        Assisted Review
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-slate-600 font-semibold">
-                                        Milan Biswas Sole Burden
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Unauthorized Payments Policy
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-emerald-700">
-                                        <span className="inline-flex items-center gap-1">
-                                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                          <span>No unauthorized payments</span>
-                                        </span>
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-purple-800 font-semibold">
-                                        <span className="inline-flex items-center gap-1">
-                                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                          <span>No unauthorized payments</span>
-                                        </span>
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-rose-600 font-bold">
-                                        <span className="inline-flex items-center gap-1">
-                                          <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 stroke-[2.5]" />
-                                          <span>All unauthorized payments must be made in Tier 3</span>
-                                        </span>
-                                      </td>
-                                    </tr>
-
-                                    {/* SECTION 2: STATUTORY FILINGS */}
-                                    <tr className="bg-slate-50 font-bold text-[10px] uppercase tracking-wider text-slate-500">
-                                      <td colSpan={4} className="py-2.5 px-4">
-                                        2. Monthly Statutory Filings & Tax Returns
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        MNOP & PPOP Return Filings
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-emerald-700">
-                                        Automated by Indus CA
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-slate-700">
-                                        Filing Templates Provided
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-rose-600 font-bold">
-                                        Milan Biswas Must Self-File
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Monthly GST (GSTR-1 & 3B)
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-emerald-700">
-                                        Handled by Company CA
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-slate-700">
-                                        Portal Assisted
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-rose-600 font-bold">
-                                        Milan Biswas Must Self-File
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Annual ITR Corporate Filing
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-emerald-700">
-                                        Certified by Senior CA
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-slate-700">
-                                        Consultation Included
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-rose-600 font-bold">
-                                        Milan Biswas Must Self-File
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        State Levies (PT, RSS, Revenue 3R)
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-emerald-700">
-                                        Indus Corporate Desk
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-slate-700">
-                                        Scheduled Guidance
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-rose-600 font-bold">
-                                        Milan Biswas Must Self-File
-                                      </td>
-                                    </tr>
-
-                                    {/* SECTION 3: PRICING & OPERATIONS */}
-                                    <tr className="bg-slate-50 font-bold text-[10px] uppercase tracking-wider text-slate-500">
-                                      <td colSpan={4} className="py-2.5 px-4">
-                                        3. Pricing & Operational Scope
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Contract Tier Fee
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-black text-slate-900 text-sm">
-                                        ₹3,00,000
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center font-black text-slate-900 text-sm">
-                                        ₹2,70,000
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 font-black text-emerald-950 text-sm">
-                                        ₹1,40,000
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Review & Approval Timeline
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-indigo-700">
-                                        3 to 7 Days Review (Upgrade)
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 font-bold text-emerald-800">
-                                        Active Contract (Paid)
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-slate-500 font-medium">
-                                        3 to 7 Days Review (Downgrade)
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Corporate Facility Allocation
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-semibold text-slate-800">
-                                        Full Institutional Suite
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-slate-700">
-                                        Convenience Package
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-slate-700">
-                                        Premises Authorization Only
-                                      </td>
-                                    </tr>
-
-                                    {/* SECTION 4: TENURE & EXCLUSIVE PROTOCOLS */}
-                                    <tr className="bg-slate-50 font-bold text-[10px] uppercase tracking-wider text-slate-500">
-                                      <td colSpan={4} className="py-2.5 px-4">
-                                        4. Contract Tenure & Exclusive Institutional Protocols
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Contract Tenure & Extension Period
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-indigo-950">
-                                        <div>5 Years Base Term</div>
-                                        <span className="text-[10px] text-indigo-700 font-extrabold uppercase px-1.5 py-0.2 rounded bg-indigo-100">
-                                          Can be extended up to 20 Years
-                                        </span>
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-purple-900 font-semibold">
-                                        <div>5 to 10 Years</div>
-                                        <span className="text-[10px] text-slate-400 font-medium">
-                                          Non-extendable beyond 10 yrs
-                                        </span>
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-rose-600 font-bold">
-                                        Not Available
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Corporate Ex-Service Allocation
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-emerald-700">
-                                        <span className="inline-flex items-center gap-1">
-                                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                          <span>Included (Full Ex-Service Protocols)</span>
-                                        </span>
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-rose-600 font-semibold">
-                                        <span className="inline-flex items-center gap-1">
-                                          <X className="w-3.5 h-3.5 stroke-[3]" />
-                                          <span>Excluded (Tier 1 Exclusive)</span>
-                                        </span>
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-rose-600 font-bold">
-                                        <span className="inline-flex items-center gap-1">
-                                          <X className="w-3.5 h-3.5 stroke-[3]" />
-                                          <span>Not Available</span>
-                                        </span>
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Extended Corporate Services Suite
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-emerald-700">
-                                        <span className="inline-flex items-center gap-1">
-                                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                          <span>Included (Exclusive to Tier 1)</span>
-                                        </span>
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-rose-600 font-semibold">
-                                        <span className="inline-flex items-center gap-1">
-                                          <X className="w-3.5 h-3.5 stroke-[3]" />
-                                          <span>Excluded (Not in Tier 2)</span>
-                                        </span>
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-rose-600 font-bold">
-                                        <span className="inline-flex items-center gap-1">
-                                          <X className="w-3.5 h-3.5 stroke-[3]" />
-                                          <span>Not Available</span>
-                                        </span>
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Court Agreement Magistrate Processing
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-emerald-700">
-                                        Eligible & Deductible (- ₹11,500)
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-amber-800 font-semibold">
-                                        Ineligible in Tier 2
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-rose-600 font-bold">
-                                        Not Available
-                                      </td>
-                                    </tr>
-                                    <tr>
-                                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                                        Direct Institutional Directorate Access
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-indigo-50/30 font-bold text-indigo-900">
-                                        Included (PRSPD Protocol Desk)
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center text-slate-600">
-                                        Standard Desk
-                                      </td>
-                                      <td className="py-3.5 px-4 text-center bg-emerald-50/30 text-rose-600 font-bold">
-                                        Not Available
-                                      </td>
-                                    </tr>
-                                  </tbody>
-
-                                  <tfoot>
-                                    <tr className="border-t-2 border-slate-200">
-                                      <td className="py-4 px-4 font-bold text-slate-900">
-                                        Action / Protocol Status
-                                      </td>
-                                      <td className="py-4 px-4 text-center bg-indigo-50/60 rounded-b-xl">
-                                        <button
-                                          type="button"
-                                          onClick={() => openTierRequestModal('tier1')}
-                                          className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1 mx-auto active:scale-95"
-                                        >
-                                          <span>Upgrade to Tier 1</span>
-                                          <ArrowUpRight className="w-3.5 h-3.5" />
-                                        </button>
-                                      </td>
-                                      <td className="py-4 px-4 text-center bg-emerald-50/60 rounded-b-xl">
-                                        <span className="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-900 font-bold text-xs inline-block">
-                                          Your Active Contract
-                                        </span>
-                                      </td>
-                                      <td className="py-4 px-4 text-center">
-                                        <button
-                                          type="button"
-                                          onClick={() => openTierRequestModal('tier3')}
-                                          className="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-xs shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-1 mx-auto active:scale-95"
-                                        >
-                                          <span>Downgrade to Tier 3</span>
-                                          <ArrowDownRight className="w-3.5 h-3.5 text-slate-500" />
-                                        </button>
-                                      </td>
-                                    </tr>
-                                  </tfoot>
-                                </table>
-                              </div>
-                            </div>
-
-                            {/* DYNAMIC UPGRADE NET PAYABLE CALCULATOR & SETTLEMENT */}
-                            {(() => {
-                              const calc = calculateUpgradeCost(calculatorTier);
-                              return (
-                                <div className="bg-white rounded-3xl border-2 border-indigo-500/40 p-6 sm:p-8 shadow-md flex flex-col gap-6 ring-4 ring-indigo-500/5 relative overflow-hidden">
-                                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-5">
-                                    <div className="flex items-start gap-3.5">
-                                      <div className="p-3 rounded-2xl bg-indigo-50 text-indigo-700 shrink-0 border border-indigo-100">
-                                        <Calculator className="w-6 h-6" />
-                                      </div>
-                                      <div>
-                                        <div className="flex items-center gap-2 flex-wrap mb-1">
-                                          <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-extrabold uppercase tracking-wider">
-                                            Dynamic Settlement Calculator
-                                          </span>
-                                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                                            Real-Time Net Balance
-                                          </span>
-                                          {calculatorTier === 'tier2' ? (
-                                            <span className="px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[10px] font-bold">
-                                              Tier 2 Selected
-                                            </span>
-                                          ) : (
-                                            <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">
-                                              Tier 1 Selected
-                                            </span>
-                                          )}
-                                        </div>
-                                        <h4 className="text-lg sm:text-xl font-bold text-slate-900">
-                                          {calculatorTier === 'tier1'
-                                            ? 'Tier 1 Upgrade Calculation & Prior Deposit Deductions'
-                                            : 'Tier 2 Upgrade Calculation & Prior Deposit Deductions'}
-                                        </h4>
-                                        <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
-                                          {calculatorTier === 'tier1' ? (
-                                            <>Tier 1 contract total is <strong>₹3,00,000</strong>. Your previously paid Tier 3 contract amount (<strong>₹1,40,000</strong>) is automatically deducted. All accommodations (Bidding and Court Agreement) can be selected.</>
-                                          ) : (
-                                            <>Tier 2 contract total is <strong>₹2,70,000</strong>. Your previously paid Tier 3 contract amount (<strong>₹1,40,000</strong>) is automatically deducted. Bidding accommodation can be selected. <strong className="text-amber-800">Court Agreement Processing cannot be selected in Tier 2.</strong></>
-                                          )}
-                                        </p>
-                                      </div>
+                                {existingReq && (
+                                  <div
+                                    className={`p-4 rounded-2xl border text-xs flex flex-col gap-1 ${
+                                      existingReq.status === 'Approved'
+                                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                        : existingReq.status === 'Rejected'
+                                        ? 'bg-rose-50 border-rose-200 text-rose-900'
+                                        : 'bg-blue-50 border-blue-200 text-blue-900'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                      <strong className="font-bold text-sm">
+                                        Tier Change Request: {existingReq.requestedType} ({existingReq.id})
+                                      </strong>
+                                      <span className="px-2.5 py-0.5 rounded-full font-extrabold text-[10px] uppercase bg-white/80 border border-current">
+                                        Status: {existingReq.status}
+                                      </span>
                                     </div>
-
-                                    {/* Tier Switcher & Quick Net Preview Pill */}
-                                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-                                      {/* Interactive Tier Switcher */}
-                                      <div className="p-1 rounded-2xl bg-slate-100 border border-slate-200/90 flex items-center self-start sm:self-auto">
-                                        <button
-                                          type="button"
-                                          onClick={() => setCalculatorTier('tier1')}
-                                          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                                            calculatorTier === 'tier1'
-                                              ? 'bg-indigo-600 text-white shadow-xs'
-                                              : 'text-slate-600 hover:text-slate-900'
-                                          }`}
-                                        >
-                                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                                          <span>Tier 1 (₹3,00,000)</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => setCalculatorTier('tier2')}
-                                          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                                            calculatorTier === 'tier2'
-                                              ? 'bg-purple-600 text-white shadow-xs'
-                                              : 'text-slate-600 hover:text-slate-900'
-                                          }`}
-                                        >
-                                          <span>Tier 2 (₹2,70,000)</span>
-                                        </button>
-                                      </div>
-
-                                      <div className="bg-indigo-50/80 border border-indigo-200/80 p-3 rounded-2xl flex flex-col items-start sm:items-end">
-                                        <span className="text-[10px] uppercase font-extrabold tracking-wider text-indigo-700">
-                                          Net Upgrade Price
-                                        </span>
-                                        <span className="text-2xl font-black text-indigo-950 font-mono">
-                                          {formatINR(calc.netPayable)}
-                                        </span>
-                                        <span className="text-[10px] font-semibold text-emerald-700 mt-0.5">
-                                          - {formatINR(calc.totalDeductions)} Deductions Applied
-                                        </span>
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  {/* Deductions & Accommodations Selection Grid */}
-                                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                    {/* 1. Previously Paid Amount (Mandatory base credit) */}
-                                    <div className="p-4.5 rounded-2xl border-2 border-emerald-500/60 bg-emerald-50/30 flex flex-col justify-between relative shadow-2xs">
-                                      <div>
-                                        <div className="flex items-center justify-between mb-2">
-                                          <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                                            Paid Earlier (Auto-Deducted)
-                                          </span>
-                                          <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-xs">
-                                            <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                          </div>
-                                        </div>
-                                        <h5 className="text-sm font-bold text-slate-900 mb-1">
-                                          Tier 3 Contract Deposit
-                                        </h5>
-                                        <p className="text-[11px] text-slate-600 leading-snug mb-3">
-                                          Amount already paid earlier by Milan Biswas under current Tier 3 agreement. Automatically deducted from {calculatorTier === 'tier1' ? 'Tier 1' : 'Tier 2'}.
-                                        </p>
-                                      </div>
-                                      <div className="pt-2 border-t border-emerald-200/60 flex items-center justify-between">
-                                        <span className="text-xs font-semibold text-slate-500">Deduction:</span>
-                                        <span className="text-base font-black text-emerald-700 font-mono">- ₹1,40,000</span>
-                                      </div>
-                                    </div>
-
-                                    {/* 2. Accommodation 1: Bidding Amount (₹13,000) - Available in Both */}
-                                    <label
-                                      className={`p-4.5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between ${
-                                        includeBiddingCredit
-                                          ? 'border-indigo-600 bg-indigo-50/40 shadow-sm ring-2 ring-indigo-500/20'
-                                          : 'border-slate-200 bg-slate-50/40 hover:border-slate-300'
-                                      }`}
-                                    >
-                                      <div>
-                                        <div className="flex items-center justify-between mb-2">
-                                          <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-200/70 text-slate-700">
-                                            Selectable Accommodation
-                                          </span>
-                                          <input
-                                            type="checkbox"
-                                            checked={includeBiddingCredit}
-                                            onChange={(e) => setIncludeBiddingCredit(e.target.checked)}
-                                            className="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer accent-indigo-600"
-                                          />
-                                        </div>
-                                        <h5 className="text-sm font-bold text-slate-900 mb-1">
-                                          Bidding Amount Accommodation
-                                        </h5>
-                                        <p className="text-[11px] text-slate-600 leading-snug mb-3">
-                                          Preliminary bidding deposit received and verified on node. Select to minus this accommodation credit from total upgrade amount.
-                                        </p>
-                                      </div>
-                                      <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between">
-                                        <span className="text-xs font-semibold text-slate-500">
-                                          {includeBiddingCredit ? 'Accommodation Applied:' : 'Select to Deduct:'}
-                                        </span>
-                                        <span className={`text-base font-black font-mono ${includeBiddingCredit ? 'text-indigo-700' : 'text-slate-400 line-through'}`}>
-                                          - ₹13,000
-                                        </span>
-                                      </div>
-                                    </label>
-
-                                    {/* 3. Accommodation 2: Court Agreement (₹11,500) - Selectable in Tier 1 ONLY, Blocked in Tier 2 */}
-                                    {calculatorTier === 'tier1' ? (
-                                      <label
-                                        className={`p-4.5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between ${
-                                          includeCourtCredit
-                                            ? 'border-indigo-600 bg-indigo-50/40 shadow-sm ring-2 ring-indigo-500/20'
-                                            : 'border-slate-200 bg-slate-50/40 hover:border-slate-300'
-                                        }`}
-                                      >
-                                        <div>
-                                          <div className="flex items-center justify-between mb-2">
-                                            <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                                              Selectable in Tier 1
-                                            </span>
-                                            <input
-                                              type="checkbox"
-                                              checked={includeCourtCredit}
-                                              onChange={(e) => setIncludeCourtCredit(e.target.checked)}
-                                              className="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer accent-indigo-600"
-                                            />
-                                          </div>
-                                          <h5 className="text-sm font-bold text-slate-900 mb-1">
-                                            Court Agreement Processing
-                                          </h5>
-                                          <p className="text-[11px] text-slate-600 leading-snug mb-3">
-                                            Government magistrate & court agreement processing fee. Available to deduct for Tier 1 upgrade contracts.
-                                          </p>
-                                        </div>
-                                        <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between">
-                                          <span className="text-xs font-semibold text-slate-500">
-                                            {includeCourtCredit ? 'Accommodation Applied:' : 'Select to Deduct:'}
-                                          </span>
-                                          <span className={`text-base font-black font-mono ${includeCourtCredit ? 'text-indigo-700' : 'text-slate-400 line-through'}`}>
-                                            - ₹11,500
-                                          </span>
-                                        </div>
-                                      </label>
-                                    ) : (
-                                      /* Blocked & Disabled in Tier 2 */
-                                      <div className="p-4.5 rounded-2xl border-2 border-slate-200 bg-slate-100/70 flex flex-col justify-between relative shadow-2xs opacity-75">
-                                        <div>
-                                          <div className="flex items-center justify-between mb-2">
-                                            <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
-                                              <Lock className="w-3 h-3 text-amber-800" />
-                                              <span>Not Eligible for Tier 2</span>
-                                            </span>
-                                            <input
-                                              type="checkbox"
-                                              checked={false}
-                                              disabled={true}
-                                              className="w-5 h-5 rounded border-slate-300 text-slate-400 cursor-not-allowed opacity-40"
-                                            />
-                                          </div>
-                                          <h5 className="text-sm font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                                            <span>Court Agreement Processing</span>
-                                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-200 text-slate-600 font-semibold">Tier 1 Exclusive</span>
-                                          </h5>
-                                          <p className="text-[11px] text-slate-500 leading-snug mb-3">
-                                            Court Agreement Processing accommodation <strong className="text-amber-900">cannot be selected in Tier 2</strong>. This benefit is exclusively applicable to Tier 1 (PRSPD Protocol) contracts.
-                                          </p>
-                                        </div>
-                                        <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between">
-                                          <span className="text-xs font-semibold text-slate-400">Accommodation Status:</span>
-                                          <span className="text-xs font-bold font-mono text-slate-400 bg-slate-200/70 px-2 py-0.5 rounded">
-                                            Locked for Tier 2
-                                          </span>
-                                        </div>
-                                      </div>
+                                    <span>
+                                      Submitted: {existingReq.submittedAt} &bull; Reason: {existingReq.reason}
+                                    </span>
+                                    {existingReq.adminNote && (
+                                      <span className="font-semibold mt-0.5">
+                                        Admin Note: {existingReq.adminNote}
+                                      </span>
                                     )}
                                   </div>
+                                )}
 
-                                  {/* Dynamic Step-by-Step Mathematical Calculation Summary Box */}
-                                  <div className="bg-slate-50 rounded-2xl border border-slate-200/80 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-                                    <div className="flex-1 space-y-2 text-xs">
-                                      <div className="flex items-center justify-between">
-                                        <span className="font-bold uppercase tracking-wider text-slate-500 text-[10px] block">
-                                          Dynamic Calculation Ledger Breakdown ({calculatorTier === 'tier1' ? 'Tier 1' : 'Tier 2'}):
-                                        </span>
-                                        <span className="text-[11px] font-semibold text-slate-500">
-                                          Protocol: <strong className="text-slate-800">{calculatorTier === 'tier1' ? 'PRSPD' : 'RSPD'}</strong>
-                                        </span>
-                                      </div>
-                                      
-                                      <div className="flex justify-between items-center py-1 border-b border-slate-200/60">
-                                        <span className="text-slate-700">
-                                          {calculatorTier === 'tier1' ? 'Tier 1 Total Contract Price' : 'Tier 2 Total Contract Price'}
-                                        </span>
-                                        <span className="font-bold text-slate-900 font-mono">
-                                          {formatINR(calc.grossPrice)}
-                                        </span>
-                                      </div>
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-slate-100">
+                                  <span className="text-xs text-slate-500">
+                                    {tierCfg.allowTierChangeRequest
+                                      ? 'Need a tier change? Submit an official request for administrator review.'
+                                      : 'Tier upgrade and downgrade requests are currently closed by the administrator.'}
+                                  </span>
 
-                                      <div className="flex justify-between items-center py-1 border-b border-slate-200/60 text-emerald-800">
-                                        <span className="flex items-center gap-1.5 font-medium">
-                                          <Check className="w-3.5 h-3.5" />
-                                          <span>Minus: Previously Paid Tier 3 Base</span>
-                                        </span>
-                                        <span className="font-bold font-mono">- ₹1,40,000</span>
-                                      </div>
-
-                                      <div className="flex justify-between items-center py-1 border-b border-slate-200/60">
-                                        <span className="text-slate-700 flex items-center gap-1.5">
-                                          {includeBiddingCredit ? (
-                                            <Check className="w-3.5 h-3.5 text-indigo-600" />
-                                          ) : (
-                                            <span className="w-3.5 h-3.5 rounded-full border border-slate-300 inline-block text-center text-[9px] leading-3 text-slate-400">✕</span>
-                                          )}
-                                          <span>Minus: Bidding Amount Accommodation</span>
-                                        </span>
-                                        <span className={`font-mono font-bold ${includeBiddingCredit ? 'text-indigo-700' : 'text-slate-400'}`}>
-                                          {includeBiddingCredit ? '- ₹13,000' : '₹0 (Not Selected)'}
-                                        </span>
-                                      </div>
-
-                                      <div className="flex justify-between items-center py-1 border-b border-slate-200/60">
-                                        <span className="text-slate-700 flex items-center gap-1.5">
-                                          {calculatorTier === 'tier1' ? (
-                                            includeCourtCredit ? (
-                                              <Check className="w-3.5 h-3.5 text-indigo-600" />
-                                            ) : (
-                                              <span className="w-3.5 h-3.5 rounded-full border border-slate-300 inline-block text-center text-[9px] leading-3 text-slate-400">✕</span>
-                                            )
-                                          ) : (
-                                            <Lock className="w-3.5 h-3.5 text-amber-600" />
-                                          )}
-                                          <span>
-                                            Minus: Court Agreement Fee Accommodation
-                                            {calculatorTier === 'tier2' && <span className="text-amber-800 font-semibold ml-1">(Tier 1 Only)</span>}
-                                          </span>
-                                        </span>
-                                        <span className={`font-mono font-bold ${
-                                          calculatorTier === 'tier2'
-                                            ? 'text-amber-800 text-[11px]'
-                                            : includeCourtCredit
-                                              ? 'text-indigo-700'
-                                              : 'text-slate-400'
-                                        }`}>
-                                          {calculatorTier === 'tier2'
-                                            ? '₹0 (Ineligible in Tier 2)'
-                                            : includeCourtCredit
-                                              ? '- ₹11,500'
-                                              : '₹0 (Not Selected)'}
-                                        </span>
-                                      </div>
-
-                                      <div className="flex justify-between items-center pt-1 font-bold text-slate-900">
-                                        <span>Total Deductions & Credits Subtracted</span>
-                                        <span className="text-emerald-700 font-mono">- {formatINR(calc.totalDeductions)}</span>
-                                      </div>
-                                    </div>
-
-                                    {/* Net Balance Result & Action */}
-                                    <div className="bg-white rounded-2xl border-2 border-indigo-600 p-5 shadow-sm flex flex-col justify-between gap-4 lg:w-80 shrink-0">
-                                      <div>
-                                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 block mb-0.5">
-                                          Total Net Amount to Pay
-                                        </span>
-                                        <div className="text-3xl font-black text-indigo-950 font-mono tracking-tight">
-                                          {formatINR(calc.netPayable)}
-                                        </div>
-                                        <p className="text-[11px] text-slate-500 mt-1.5 leading-snug">
-                                          {calculatorTier === 'tier1' ? (
-                                            !includeBiddingCredit && !includeCourtCredit ? (
-                                              <>Accommodations not selected: Only <strong>₹1,40,000</strong> is deducted (₹3,00,000 - ₹1,40,000 = <strong>₹1,60,000</strong>).</>
-                                            ) : (
-                                              <>Accommodations selected: Total <strong>{formatINR(calc.totalDeductions)}</strong> deducted dynamically from ₹3,00,000.</>
-                                            )
-                                          ) : (
-                                            !includeBiddingCredit ? (
-                                              <>Bidding not selected: Only <strong>₹1,40,000</strong> is deducted (₹2,70,000 - ₹1,40,000 = <strong>₹1,30,000</strong>). Court Agreement cannot be selected in Tier 2.</>
-                                            ) : (
-                                              <>Bidding selected: Total <strong>{formatINR(calc.totalDeductions)}</strong> deducted dynamically from ₹2,70,000 (Court Agreement is not applicable in Tier 2).</>
-                                            )
-                                          )}
-                                        </p>
-                                      </div>
-
-                                      {calculatorTier === 'tier2' && (tierUpgradeReviewStatus === 'approved' || tierUpgradeReviewStatus === 'paid') ? (
-                                        tierInstallmentStage === 'fully_paid' ? (
-                                          <div className="w-full py-3 rounded-xl font-bold text-xs bg-emerald-600 text-white flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/25">
-                                            <Check className="w-4 h-4 stroke-[3]" />
-                                            <span>Tier 2 Active & Fully Paid ({tierFinalPaidId || tierAdvancePaidId || 'Settled'})</span>
-                                          </div>
-                                        ) : tierInstallmentStage === 'advance_paid' ? (
-                                          <div className="space-y-2">
-                                            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 flex items-center justify-between">
-                                              <span className="font-semibold flex items-center gap-1">
-                                                <Check className="w-3.5 h-3.5 text-emerald-600 stroke-[3]" /> Part 1 Advance Paid (₹17,000)
-                                              </span>
-                                              <span className="text-[10px] bg-emerald-200 text-emerald-900 font-bold px-1.5 py-0.5 rounded">Tier 2 Active</span>
-                                            </div>
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setTierInstallmentChoice('remaining');
-                                                setShowTierPaymentModal(true);
-                                              }}
-                                              className="w-full py-2.5 px-3 rounded-xl font-bold text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 text-white bg-gradient-to-r from-amber-600 to-indigo-600 hover:from-amber-700 hover:to-indigo-700 shadow-amber-600/25 whitespace-nowrap"
-                                            >
-                                              <CreditCard className="w-4 h-4 shrink-0" />
-                                              <span>Pay Remaining ₹1,00,000</span>
-                                            </button>
-                                          </div>
-                                        ) : (
-                                          <div className="flex flex-col w-full">
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setTierInstallmentChoice('advance');
-                                                setShowTierPaymentModal(true);
-                                              }}
-                                              className="w-full py-2.5 px-3 rounded-xl font-bold text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 shadow-purple-600/25 whitespace-nowrap"
-                                            >
-                                              <CreditCard className="w-4 h-4 shrink-0" />
-                                              <span>Pay Advance ₹17,000</span>
-                                            </button>
-                                            <div className="mt-2 p-2 rounded-lg bg-rose-50 border border-rose-200 text-left text-[10px] text-rose-900 leading-snug">
-                                              <div className="font-bold text-rose-950">Payment started today (Today's Due)</div>
-                                              <div className="text-rose-800">Must be completed by <strong>11:00 AM today (24-10-2026) — today is the last date</strong>.</div>
-                                              <div className="mt-1 font-bold text-amber-900 bg-amber-100/90 px-1.5 py-0.5 rounded border border-amber-300/80">
-                                                ⚠️ Note: This is the last chance, make the right decision and move forward.
-                                              </div>
-                                            </div>
-                                            <span className="text-[10.5px] text-center font-semibold text-purple-700 block mt-1.5">
-                                              Activates Tier 2 & Corporate CA
-                                            </span>
-                                          </div>
-                                        )
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          onClick={() => openTierRequestModal(calculatorTier)}
-                                          className={`w-full py-3 rounded-xl font-bold text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 text-white ${
-                                            calculatorTier === 'tier1'
-                                              ? 'bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 shadow-indigo-600/25'
-                                              : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 shadow-purple-600/25'
-                                          }`}
-                                        >
-                                          <Sparkles className="w-4 h-4 text-amber-300" />
-                                          <span>Request {calculatorTier === 'tier1' ? 'Tier 1' : 'Tier 2'} (Net {formatINR(calc.netPayable)})</span>
-                                        </button>
-                                      )}
-                                    </div>
-                                  </div>
+                                  {tierCfg.allowTierChangeRequest ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setShowTierReqForm((prev) => !prev)}
+                                      className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-[#007a3e] text-white font-bold text-xs shadow-sm transition-all cursor-pointer flex items-center gap-2 self-start sm:self-auto active:scale-95"
+                                    >
+                                      <Send className="w-3.5 h-3.5 text-emerald-400" />
+                                      <span>{showTierReqForm ? 'Close Request Form' : 'Request Upgrade / Downgrade'}</span>
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled
+                                      className="px-5 py-2.5 rounded-xl bg-slate-200 text-slate-500 border border-slate-300 font-bold text-xs flex items-center gap-2 cursor-not-allowed self-start sm:self-auto"
+                                    >
+                                      <Lock className="w-3.5 h-3.5" />
+                                      <span>Requests Disabled by Admin</span>
+                                    </button>
+                                  )}
                                 </div>
-                              );
-                            })()}
 
-                            {/* BOTTOM ACTION CARD */}
-                            <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-md border border-slate-700/60">
-                              <div>
-                                <span className="text-xs uppercase tracking-widest font-extrabold text-indigo-400 block mb-1">
-                                  Operator Protocol Portal
-                                </span>
-                                <h4 className="text-lg sm:text-xl font-bold">
-                                  Tier 2 Active & Fully Settled
-                                </h4>
-                                <p className="text-xs text-slate-300 mt-1 max-w-xl leading-relaxed">
-                                  All installments cleared. Full contract validity (5 to 10 years) and dedicated CA consultation active under Tier 2 RSPD Protocol. You may submit an official petition to upgrade to Tier 1 or downgrade to Tier 3 baseline.
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-3 shrink-0 flex-wrap">
-                                <button
-                                  type="button"
-                                  onClick={() => openTierRequestModal('tier3')}
-                                  className="px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/20 transition-all cursor-pointer flex items-center gap-2 active:scale-98"
-                                >
-                                  <span>Downgrade to Tier 3</span>
-                                  <ArrowDownRight className="w-4 h-4 text-slate-300" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openTierRequestModal('tier1')}
-                                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-blue-600 hover:from-indigo-600 hover:to-blue-700 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 transition-all cursor-pointer flex items-center gap-2 active:scale-98"
-                                >
-                                  <Sparkles className="w-4 h-4 text-amber-300" />
-                                  <span>Upgrade to Tier 1 (Net {formatINR(calculateUpgradeCost('tier1').netPayable)})</span>
-                                </button>
+                                {tierCfg.allowTierChangeRequest && showTierReqForm && (
+                                  <form
+                                    onSubmit={handleSubmitTierChangeRequest}
+                                    className="p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col gap-4 text-xs"
+                                  >
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                      <div className="flex flex-col gap-1.5">
+                                        <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                          Request Type
+                                        </label>
+                                        <select
+                                          value={tierReqType}
+                                          onChange={(e) =>
+                                            setTierReqType(e.target.value as 'Upgrade to Tier 1' | 'Downgrade to Tier 3')
+                                          }
+                                          className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-800 font-bold cursor-pointer"
+                                        >
+                                          <option value="Upgrade to Tier 1">Upgrade to Tier 1</option>
+                                          <option value="Downgrade to Tier 3">Downgrade to Tier 3</option>
+                                        </select>
+                                      </div>
+                                      <div className="flex flex-col gap-1.5">
+                                        <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                          Current Tier
+                                        </label>
+                                        <input
+                                          type="text"
+                                          readOnly
+                                          value="Tier 2 (Active)"
+                                          className="p-2.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 font-bold cursor-not-allowed"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div className="flex flex-col gap-1.5">
+                                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                        Reason for Request
+                                      </label>
+                                      <textarea
+                                        rows={3}
+                                        required
+                                        value={tierReqReason}
+                                        onChange={(e) => setTierReqReason(e.target.value)}
+                                        placeholder="Explain why you want to apply for a tier upgrade or downgrade..."
+                                        className="p-3 rounded-xl bg-white border border-slate-200 text-slate-800 font-medium resize-none focus:outline-none focus:border-emerald-600"
+                                      />
+                                    </div>
+
+                                    <div className="flex justify-end gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setShowTierReqForm(false)}
+                                        className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="submit"
+                                        className="px-5 py-2 rounded-xl bg-[#007a3e] hover:bg-[#006030] text-white font-bold cursor-pointer flex items-center gap-1.5"
+                                      >
+                                        <Check className="w-3.5 h-3.5" />
+                                        <span>Submit Request</span>
+                                      </button>
+                                    </div>
+                                  </form>
+                                )}
                               </div>
                             </div>
-                          </div>
-                        )}
+                          );
+                        })()}
                       </div>
                     )}
 
@@ -4906,22 +4027,32 @@ export default function App() {
                                     </h4>
                                   </div>
                                 </div>
-                                <span
-                                  className={`px-3 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1.5 self-start sm:self-auto ${
-                                    isVisitEligible
-                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                      : 'bg-amber-50 text-amber-900 border-amber-200'
-                                  }`}
-                                >
-                                  {isVisitEligible ? (
-                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                  ) : (
-                                    <Lock className="w-3.5 h-3.5 text-amber-600" />
-                                  )}
-                                  {isVisitEligible
-                                    ? 'Eligible Now (95%+ Complete)'
-                                    : `Locked Until 95% Work (Current: ${SITE_PROGRESS_PERCENT}%)`}
-                                </span>
+                                <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
+                                  <span
+                                    className={`px-3 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1.5 ${
+                                      isVisitEligible
+                                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                        : 'bg-amber-50 text-amber-900 border-amber-200'
+                                    }`}
+                                  >
+                                    {isVisitEligible ? (
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                    ) : (
+                                      <Lock className="w-3.5 h-3.5 text-amber-600" />
+                                    )}
+                                    {isVisitEligible
+                                      ? 'Eligible Now (95%+ Complete)'
+                                      : `Locked Until 95% Work (Current: ${SITE_PROGRESS_PERCENT}%)`}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={openSiteVisitProtocol}
+                                    className="px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#007a3e] border border-emerald-200 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
+                                  >
+                                    <span>View 95% Visit Protocol</span>
+                                    <ArrowRight className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
                               </div>
 
                               {/* Mandatory 95% Completion Condition Banner */}
@@ -5486,7 +4617,7 @@ export default function App() {
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-7 shadow-2xl relative border border-slate-200 my-auto max-h-[92vh] flex flex-col overflow-hidden"
+              className={`bg-white rounded-3xl ${!revokeSuccessMessage && revokeModalStep !== 'details' ? 'max-w-lg' : 'max-w-2xl'} w-full p-5 sm:p-7 shadow-2xl relative border border-slate-200 my-auto max-h-[92vh] flex flex-col overflow-hidden`}
             >
               <button 
                 onClick={closeRevokeModal}
@@ -5495,7 +4626,71 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
 
-              {revokeSuccessMessage ? (
+              {!revokeSuccessMessage && revokeModalStep === 'confirm' ? (
+                <div className="flex flex-col gap-5 py-2">
+                  <div className="flex flex-col items-center text-center gap-3">
+                    <div className="w-14 h-14 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center shadow-inner">
+                      <AlertTriangle className="w-7 h-7" />
+                    </div>
+                    <span className="text-[10px] font-black uppercase tracking-widest text-rose-600 bg-rose-50 px-3 py-0.5 rounded-full border border-rose-200">
+                      Contract Cancellation Confirmation
+                    </span>
+                    <h3 className="text-xl font-bold text-slate-900">
+                      Do you really want to cancel your contract?
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-md">
+                      If you confirm cancellation, <strong className="text-slate-900">Indus Limited</strong> will calculate all your contributed payments, statutory deductions, and applicable adjustments with you, and then you will be able to see your <strong className="text-emerald-700">new refundable balance</strong>.
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200 text-xs text-amber-950 flex items-start gap-2.5">
+                    <Calculator className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">
+                      Proceeding will run a complete ledger calculation of your payments and license deductions before final revocation.
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={closeRevokeModal}
+                      className="w-full sm:flex-1 py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs transition-colors cursor-pointer"
+                    >
+                      No, Keep Contract
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRevokeModalStep('calculating');
+                        window.setTimeout(() => {
+                          setRevokeModalStep('details');
+                        }, 850);
+                      }}
+                      className="w-full sm:flex-1 py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-md shadow-rose-600/25 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5"
+                    >
+                      <Calculator className="w-4 h-4" />
+                      <span>Yes, Calculate &amp; View New Balance</span>
+                    </button>
+                  </div>
+                </div>
+              ) : !revokeSuccessMessage && revokeModalStep === 'calculating' ? (
+                <div className="flex flex-col items-center justify-center text-center gap-4 py-10">
+                  <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
+                    <Calculator className="w-7 h-7 animate-pulse" />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <h3 className="text-base font-bold text-slate-900">
+                      Calculating Your Settlement &amp; New Balance...
+                    </h3>
+                    <p className="text-xs text-slate-500 max-w-sm">
+                      Indus Limited is calculating all contributed funds, statutory deductions, and net refundable balance for Milan Biswas.
+                    </p>
+                  </div>
+                  <div className="w-48 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-emerald-600 rounded-full animate-pulse w-3/4" />
+                  </div>
+                </div>
+              ) : revokeSuccessMessage ? (
                 <div className="overflow-y-auto pr-1 flex flex-col gap-5 py-2">
                   <div className="flex flex-col items-center text-center gap-3">
                     <div className="w-16 h-16 bg-rose-100 text-rose-600 rounded-3xl flex items-center justify-center shadow-inner">
@@ -7183,14 +6378,41 @@ export default function App() {
                   <FileCheck className="w-5 h-5" />
                   <span>Document</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => { navigateTo('agreement'); setIsMobileMenuOpen(false); }}
-                  className={`flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all font-semibold text-sm ${activeSidebarTab === 'agreement' ? 'bg-emerald-50 text-[#007a3e]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
-                >
-                  <ScrollText className="w-5 h-5" />
-                  <span>Agreement & Roles</span>
-                </button>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => { navigateTo('agreement', undefined, { agreementSub: agreementSubTab }); setIsMobileMenuOpen(false); }}
+                    className={`flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all font-semibold text-sm w-full text-left ${activeSidebarTab === 'agreement' ? 'bg-emerald-50 text-[#007a3e]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
+                  >
+                    <ScrollText className="w-5 h-5" />
+                    <span>Agreement & Roles</span>
+                  </button>
+                  {activeSidebarTab === 'agreement' && (
+                    <div className="ml-8 mt-1 mb-2 flex flex-col gap-1 border-l-2 border-emerald-300 pl-3">
+                      <button
+                        type="button"
+                        onClick={() => { navigateTo('agreement', undefined, { agreementSub: 'rules' }); setIsMobileMenuOpen(false); }}
+                        className={`text-xs py-2 px-3 rounded-xl text-left transition-colors font-semibold ${
+                          agreementSubTab === 'rules' ? 'bg-emerald-100/80 text-emerald-950 font-bold' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                        }`}
+                      >
+                        Agreement & Rules
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { navigateTo('agreement', undefined, { agreementSub: 'companies' }); setIsMobileMenuOpen(false); }}
+                        className={`text-xs py-2 px-3 rounded-xl text-left transition-colors font-semibold flex items-center justify-between ${
+                          agreementSubTab === 'companies' ? 'bg-emerald-100/80 text-emerald-950 font-bold' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>Companies & Sponsors</span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          10
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => { navigateTo('license'); setIsMobileMenuOpen(false); }}

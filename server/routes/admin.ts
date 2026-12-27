@@ -28,6 +28,12 @@ const DEFAULT_REFUND_CONFIG = {
   refundNote: 'Refund disbursement to registered SBI Bank Account.',
 };
 
+const DEFAULT_TIER_CHANGE_CONFIG = {
+  allowTierChangeRequest: true,
+  tierLockMessage: 'You will no longer be able to upgrade or downgrade the tier directly.',
+  tierRequest: null as Record<string, unknown> | null,
+};
+
 // In-memory fallback when MongoDB is not connected
 let memorySettings = {
   maintenanceMode: false,
@@ -37,10 +43,12 @@ let memorySettings = {
   maintenanceEta: 'Launching Very Soon',
   announcementEnabled: false,
   announcementText: 'All Tier 2 RSPD Protocol records and NOC certificates are now live.',
+  importantTickerEnabled: false,
   liveChatEnabled: true,
   profitTransferEnabled: false,
   profitEntries: [] as Array<Record<string, unknown>>,
   refundConfig: DEFAULT_REFUND_CONFIG,
+  tierChangeConfig: DEFAULT_TIER_CHANGE_CONFIG,
   ownerProfile: DEFAULT_OWNER_PROFILE,
   profileUpdateRequest: null as Record<string, unknown> | null,
   updatedBy: ADMIN_USERNAME,
@@ -118,10 +126,12 @@ export async function getSiteStatusHandler(_req: Request, res: Response): Promis
           maintenanceEta: settings.maintenanceEta,
           announcementEnabled: settings.announcementEnabled,
           announcementText: settings.announcementText,
+          importantTickerEnabled: Boolean(settings.importantTickerEnabled),
           liveChatEnabled: settings.liveChatEnabled,
           profitTransferEnabled: Boolean(settings.profitTransferEnabled),
           profitEntries: Array.isArray(settings.profitEntries) ? settings.profitEntries : [],
           refundConfig: settings.refundConfig || DEFAULT_REFUND_CONFIG,
+          tierChangeConfig: settings.tierChangeConfig || DEFAULT_TIER_CHANGE_CONFIG,
           ownerProfile: settings.ownerProfile || DEFAULT_OWNER_PROFILE,
           profileUpdateRequest: settings.profileUpdateRequest || null,
           updatedBy: settings.updatedBy,
@@ -145,10 +155,12 @@ router.put('/settings', requireAdminAuth, async (req: Request, res: Response): P
     maintenanceEta: String(req.body?.maintenanceEta || memorySettings.maintenanceEta),
     announcementEnabled: Boolean(req.body?.announcementEnabled),
     announcementText: String(req.body?.announcementText || memorySettings.announcementText),
+    importantTickerEnabled: Boolean(req.body?.importantTickerEnabled),
     liveChatEnabled: Boolean(req.body?.liveChatEnabled),
     profitTransferEnabled: Boolean(req.body?.profitTransferEnabled),
     profitEntries: Array.isArray(req.body?.profitEntries) ? req.body.profitEntries : memorySettings.profitEntries,
     refundConfig: req.body?.refundConfig || memorySettings.refundConfig,
+    tierChangeConfig: req.body?.tierChangeConfig || memorySettings.tierChangeConfig,
     ownerProfile: req.body?.ownerProfile || memorySettings.ownerProfile,
     profileUpdateRequest:
       req.body?.profileUpdateRequest !== undefined
@@ -204,6 +216,40 @@ export async function submitProfileRequestHandler(req: Request, res: Response): 
   }
 
   res.json({ success: true, profileUpdateRequest });
+}
+
+// Public endpoint for operator to submit tier upgrade/downgrade request
+export async function submitTierRequestHandler(req: Request, res: Response): Promise<void> {
+  const tierRequest = req.body?.tierRequest;
+  if (!tierRequest) {
+    res.status(400).json({ success: false, message: 'tierRequest is required.' });
+    return;
+  }
+
+  const nextTierConfig = {
+    ...(memorySettings.tierChangeConfig || DEFAULT_TIER_CHANGE_CONFIG),
+    tierRequest,
+  };
+
+  memorySettings = {
+    ...memorySettings,
+    tierChangeConfig: nextTierConfig,
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    if (mongoose.connection.readyState === 1) {
+      await SiteSettings.findOneAndUpdate(
+        { key: 'global' },
+        { $set: { tierChangeConfig: nextTierConfig } },
+        { upsert: true }
+      );
+    }
+  } catch (err) {
+    console.error('Error saving tier request:', err);
+  }
+
+  res.json({ success: true, tierRequest });
 }
 
 // GET /api/admin/users

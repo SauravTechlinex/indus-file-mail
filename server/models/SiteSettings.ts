@@ -38,6 +38,21 @@ export interface IRefundConfig {
   refundNote: string;
 }
 
+export interface ITierRequest {
+  id: string;
+  requestedType: 'Upgrade to Tier 1' | 'Downgrade to Tier 3';
+  reason: string;
+  submittedAt: string;
+  status: 'Pending' | 'Approved' | 'Rejected';
+  adminNote?: string;
+}
+
+export interface ITierChangeConfig {
+  allowTierChangeRequest: boolean;
+  tierLockMessage: string;
+  tierRequest?: ITierRequest | null;
+}
+
 export interface ISiteSettings extends Document {
   key: string;
   maintenanceMode: boolean;
@@ -46,10 +61,12 @@ export interface ISiteSettings extends Document {
   maintenanceEta: string;
   announcementEnabled: boolean;
   announcementText: string;
+  importantTickerEnabled: boolean;
   liveChatEnabled: boolean;
   profitTransferEnabled: boolean;
   profitEntries: IProfitEntry[];
   refundConfig?: IRefundConfig;
+  tierChangeConfig?: ITierChangeConfig;
   ownerProfile?: IOwnerProfile;
   profileUpdateRequest?: IProfileUpdateRequest | null;
   updatedBy: string;
@@ -75,10 +92,12 @@ const SiteSettingsSchema = new Schema<ISiteSettings>(
       type: String,
       default: 'All Tier 2 RSPD Protocol records and NOC certificates are now live.',
     },
+    importantTickerEnabled: { type: Boolean, default: false },
     liveChatEnabled: { type: Boolean, default: true },
     profitTransferEnabled: { type: Boolean, default: false },
     profitEntries: { type: Schema.Types.Mixed, default: [] },
     refundConfig: { type: Schema.Types.Mixed, default: null },
+    tierChangeConfig: { type: Schema.Types.Mixed, default: null },
     ownerProfile: { type: Schema.Types.Mixed, default: null },
     profileUpdateRequest: { type: Schema.Types.Mixed, default: null },
     updatedBy: { type: String, default: 'IndusAdmin@2026' },

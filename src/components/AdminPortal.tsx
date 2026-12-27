@@ -81,12 +81,22 @@ export const DEFAULT_OWNER_PROFILE: OwnerProfileData = {
   nomineeRelation: 'Mother',
 };
 
+export interface RefundItem {
+  id: string;
+  amount: number;
+  status: 'Initiated' | 'Processing' | 'Credit';
+  reference: string;
+  note: string;
+  date: string;
+}
+
 export interface RefundConfig {
   refundEnabled: boolean;
   refundAmount: number;
   refundStatus: 'Initiated' | 'Processing' | 'Credit';
   refundReference: string;
   refundNote: string;
+  refunds?: RefundItem[];
 }
 
 export const DEFAULT_REFUND_CONFIG: RefundConfig = {
@@ -95,6 +105,28 @@ export const DEFAULT_REFUND_CONFIG: RefundConfig = {
   refundStatus: 'Initiated',
   refundReference: 'REF-IL-2026-WB-7983',
   refundNote: 'Refund disbursement to registered SBI Bank Account.',
+  refunds: [],
+};
+
+export interface TierChangeRequest {
+  id: string;
+  requestedType: 'Upgrade to Tier 1' | 'Downgrade to Tier 3';
+  reason: string;
+  submittedAt: string;
+  status: 'Pending' | 'Approved' | 'Rejected';
+  adminNote?: string;
+}
+
+export interface TierChangeConfig {
+  allowTierChangeRequest: boolean;
+  tierLockMessage: string;
+  tierRequest?: TierChangeRequest | null;
+}
+
+export const DEFAULT_TIER_CHANGE_CONFIG: TierChangeConfig = {
+  allowTierChangeRequest: true,
+  tierLockMessage: 'You will no longer be able to upgrade or downgrade the tier directly.',
+  tierRequest: null,
 };
 
 export interface SiteSettingsState {
@@ -104,10 +136,12 @@ export interface SiteSettingsState {
   maintenanceEta: string;
   announcementEnabled: boolean;
   announcementText: string;
+  importantTickerEnabled?: boolean;
   liveChatEnabled: boolean;
   profitTransferEnabled: boolean;
   profitEntries: ProfitStatementEntry[];
   refundConfig?: RefundConfig;
+  tierChangeConfig?: TierChangeConfig;
   ownerProfile?: OwnerProfileData;
   profileUpdateRequest?: ProfileUpdateRequest | null;
   updatedBy?: string;
@@ -122,10 +156,12 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsState = {
   maintenanceEta: 'Launching Very Soon',
   announcementEnabled: false,
   announcementText: 'All Tier 2 RSPD Protocol records and NOC certificates are now live.',
+  importantTickerEnabled: false,
   liveChatEnabled: true,
   profitTransferEnabled: false,
   profitEntries: [],
   refundConfig: DEFAULT_REFUND_CONFIG,
+  tierChangeConfig: DEFAULT_TIER_CHANGE_CONFIG,
   ownerProfile: DEFAULT_OWNER_PROFILE,
   profileUpdateRequest: null,
 };
@@ -268,6 +304,7 @@ export default function AdminPortal({
     const amt = siteSettings.refundConfig?.refundAmount ?? 0;
     return amt > 0 ? String(amt) : '';
   });
+  const [tierAdminNote, setTierAdminNote] = useState('');
 
   useEffect(() => {
     let poll: ReturnType<typeof setInterval> | null = null;
@@ -1134,124 +1171,273 @@ export default function AdminPortal({
                   )}
                 </div>
 
-                {/* Refund Amount & Status Control */}
-                <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs flex flex-col gap-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                    <div>
-                      <h2 className="text-lg font-bold text-slate-900">Refund Amount &amp; Status Control</h2>
-                      <p className="text-xs text-slate-500">
-                        Set the operator refund amount and update its status (Initiated, Processing, Credit) shown on Payment Info.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const parsedAmount = Number(refundAmountInput) || 0;
-                        const nextRefund = {
-                          ...refundDraft,
-                          refundAmount: parsedAmount,
-                          refundEnabled: !refundDraft.refundEnabled,
-                        };
-                        setRefundDraft(nextRefund);
-                        const nextState = { ...draftSettings, refundConfig: nextRefund };
-                        setDraftSettings(nextState);
-                        await persistSettings(
-                          nextState,
-                          nextRefund.refundEnabled ? 'Enabled Refund Card on Payment Info' : 'Disabled Refund Card on Payment Info'
-                        );
-                      }}
-                      disabled={isSaving}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0 ${
-                        refundDraft.refundEnabled
-                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                          : 'bg-slate-200 hover:bg-slate-300 text-slate-800'
-                      }`}
-                    >
-                      <Power className="w-3.5 h-3.5" />
-                      <span>{refundDraft.refundEnabled ? 'Refund Visible (ON)' : 'Refund Hidden (OFF)'}</span>
-                    </button>
-                  </div>
+                {/* Refund Amount & Status Control (Multiple Refunds) */}
+                {(() => {
+                  const existingRefunds: RefundItem[] =
+                    refundDraft.refunds && refundDraft.refunds.length > 0
+                      ? refundDraft.refunds
+                      : refundDraft.refundAmount > 0
+                      ? [
+                          {
+                            id: 'REF-LEGACY-1',
+                            amount: refundDraft.refundAmount,
+                            status: refundDraft.refundStatus,
+                            reference: refundDraft.refundReference,
+                            note: refundDraft.refundNote,
+                            date: new Date().toLocaleDateString('en-GB', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            }),
+                          },
+                        ]
+                      : [];
 
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      const parsedAmount = Number(refundAmountInput) || 0;
-                      const nextRefund = { ...refundDraft, refundAmount: parsedAmount };
-                      setRefundDraft(nextRefund);
-                      const nextState = { ...draftSettings, refundConfig: nextRefund };
-                      setDraftSettings(nextState);
-                      await persistSettings(
-                        nextState,
-                        `Updated Refund: ₹${parsedAmount.toLocaleString('en-IN')} (${nextRefund.refundStatus})`
-                      );
-                    }}
-                    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs"
-                  >
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[10px] font-bold uppercase text-slate-500">Refund Amount (INR ₹)</label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="Enter amount (e.g. 25000)"
-                        value={refundAmountInput}
-                        onChange={(e) => {
-                          const digitsOnly = e.target.value.replace(/[^0-9]/g, '');
-                          setRefundAmountInput(digitsOnly);
-                        }}
-                        className="p-2.5 rounded-lg border border-slate-300 bg-white font-mono font-bold text-slate-900"
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[10px] font-bold uppercase text-slate-500">Refund Status</label>
-                      <select
-                        value={refundDraft.refundStatus}
-                        onChange={(e) =>
-                          setRefundDraft((prev) => ({
-                            ...prev,
-                            refundStatus: e.target.value as 'Initiated' | 'Processing' | 'Credit',
-                          }))
-                        }
-                        className="p-2.5 rounded-lg border border-slate-300 bg-white font-bold text-slate-900 cursor-pointer"
+                  const totalRefundSum = existingRefunds.reduce((sum, r) => sum + r.amount, 0);
+
+                  const handleAddRefund = async (e: React.FormEvent) => {
+                    e.preventDefault();
+                    const parsedAmount = Number(refundAmountInput) || 0;
+                    if (parsedAmount <= 0) return;
+
+                    const newItem: RefundItem = {
+                      id: `REF-${Date.now()}`,
+                      amount: parsedAmount,
+                      status: refundDraft.refundStatus,
+                      reference:
+                        refundDraft.refundReference.trim() ||
+                        `REF-IL-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+                      note: refundDraft.refundNote.trim() || 'Refund disbursement to registered SBI Bank Account.',
+                      date: new Date().toLocaleDateString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      }),
+                    };
+
+                    const nextRefunds = [newItem, ...existingRefunds];
+                    const nextRefund: RefundConfig = {
+                      ...refundDraft,
+                      refundAmount: parsedAmount,
+                      refunds: nextRefunds,
+                    };
+                    setRefundDraft(nextRefund);
+                    setRefundAmountInput('');
+                    const nextState = { ...draftSettings, refundConfig: nextRefund };
+                    setDraftSettings(nextState);
+                    await persistSettings(
+                      nextState,
+                      `Added Refund: ₹${parsedAmount.toLocaleString('en-IN')} (${newItem.status})`
+                    );
+                  };
+
+                  const handleUpdateRefundStatus = async (
+                    id: string,
+                    status: 'Initiated' | 'Processing' | 'Credit'
+                  ) => {
+                    const nextRefunds = existingRefunds.map((r) => (r.id === id ? { ...r, status } : r));
+                    const nextRefund: RefundConfig = {
+                      ...refundDraft,
+                      refunds: nextRefunds,
+                    };
+                    setRefundDraft(nextRefund);
+                    const nextState = { ...draftSettings, refundConfig: nextRefund };
+                    setDraftSettings(nextState);
+                    await persistSettings(nextState, `Updated refund ${id} status to ${status}`);
+                  };
+
+                  const handleDeleteRefund = async (id: string) => {
+                    const nextRefunds = existingRefunds.filter((r) => r.id !== id);
+                    const nextRefund: RefundConfig = {
+                      ...refundDraft,
+                      refundAmount: nextRefunds[0]?.amount || 0,
+                      refunds: nextRefunds,
+                    };
+                    setRefundDraft(nextRefund);
+                    const nextState = { ...draftSettings, refundConfig: nextRefund };
+                    setDraftSettings(nextState);
+                    await persistSettings(nextState, `Deleted refund entry ${id}`);
+                  };
+
+                  return (
+                    <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs flex flex-col gap-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                        <div>
+                          <h2 className="text-lg font-bold text-slate-900">Refund Amount &amp; Status Control</h2>
+                          <p className="text-xs text-slate-500">
+                            Add multiple operator refunds and manage each status (Initiated, Processing, Credit) shown on Payment Info.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 font-mono text-xs font-bold border border-slate-200">
+                            Total: ₹{totalRefundSum.toLocaleString('en-IN')}.00 ({existingRefunds.length})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextRefund: RefundConfig = {
+                                ...refundDraft,
+                                refunds: existingRefunds,
+                                refundEnabled: !refundDraft.refundEnabled,
+                              };
+                              setRefundDraft(nextRefund);
+                              const nextState = { ...draftSettings, refundConfig: nextRefund };
+                              setDraftSettings(nextState);
+                              await persistSettings(
+                                nextState,
+                                nextRefund.refundEnabled
+                                  ? 'Enabled Refund Card on Payment Info'
+                                  : 'Disabled Refund Card on Payment Info'
+                              );
+                            }}
+                            disabled={isSaving}
+                            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0 ${
+                              refundDraft.refundEnabled
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'bg-slate-200 hover:bg-slate-300 text-slate-800'
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                            <span>{refundDraft.refundEnabled ? 'Refund Visible (ON)' : 'Refund Hidden (OFF)'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <form
+                        onSubmit={handleAddRefund}
+                        className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs"
                       >
-                        <option value="Initiated">Initiated</option>
-                        <option value="Processing">Processing</option>
-                        <option value="Credit">Credit</option>
-                      </select>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[10px] font-bold uppercase text-slate-500">Refund Amount (INR ₹)</label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            required
+                            placeholder="Enter amount (e.g. 25000)"
+                            value={refundAmountInput}
+                            onChange={(e) => {
+                              const digitsOnly = e.target.value.replace(/[^0-9]/g, '');
+                              setRefundAmountInput(digitsOnly);
+                            }}
+                            className="p-2.5 rounded-lg border border-slate-300 bg-white font-mono font-bold text-slate-900"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[10px] font-bold uppercase text-slate-500">Refund Status</label>
+                          <select
+                            value={refundDraft.refundStatus}
+                            onChange={(e) =>
+                              setRefundDraft((prev) => ({
+                                ...prev,
+                                refundStatus: e.target.value as 'Initiated' | 'Processing' | 'Credit',
+                              }))
+                            }
+                            className="p-2.5 rounded-lg border border-slate-300 bg-white font-bold text-slate-900 cursor-pointer"
+                          >
+                            <option value="Initiated">Initiated</option>
+                            <option value="Processing">Processing</option>
+                            <option value="Credit">Credit</option>
+                          </select>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[10px] font-bold uppercase text-slate-500">Reference ID</label>
+                          <input
+                            type="text"
+                            value={refundDraft.refundReference}
+                            onChange={(e) =>
+                              setRefundDraft((prev) => ({ ...prev, refundReference: e.target.value }))
+                            }
+                            className="p-2.5 rounded-lg border border-slate-300 bg-white font-mono text-slate-800"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[10px] font-bold uppercase text-slate-500">Remark / Note</label>
+                          <input
+                            type="text"
+                            value={refundDraft.refundNote}
+                            onChange={(e) =>
+                              setRefundDraft((prev) => ({ ...prev, refundNote: e.target.value }))
+                            }
+                            className="p-2.5 rounded-lg border border-slate-300 bg-white text-slate-800"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 lg:col-span-4 flex justify-end pt-1">
+                          <button
+                            type="submit"
+                            disabled={isSaving}
+                            className="px-5 py-2 rounded-xl bg-[#2271b1] hover:bg-[#135e96] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Add Refund</span>
+                          </button>
+                        </div>
+                      </form>
+
+                      {existingRefunds.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
+                          No refunds added yet. Use the form above to add one or more refunds.
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+                              <tr>
+                                <th className="py-2.5 px-3">Date</th>
+                                <th className="py-2.5 px-3">Reference ID</th>
+                                <th className="py-2.5 px-3">Remark / Note</th>
+                                <th className="py-2.5 px-3 text-right">Amount</th>
+                                <th className="py-2.5 px-3">Status</th>
+                                <th className="py-2.5 px-3 text-center">Action</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {existingRefunds.map((item) => (
+                                <tr key={item.id}>
+                                  <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">
+                                    {item.date}
+                                  </td>
+                                  <td className="py-2.5 px-3 font-mono font-bold text-slate-800">
+                                    {item.reference}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-slate-600">{item.note}</td>
+                                  <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                                    ₹{item.amount.toLocaleString('en-IN')}.00
+                                  </td>
+                                  <td className="py-2.5 px-3">
+                                    <select
+                                      value={item.status}
+                                      onChange={(e) =>
+                                        handleUpdateRefundStatus(
+                                          item.id,
+                                          e.target.value as 'Initiated' | 'Processing' | 'Credit'
+                                        )
+                                      }
+                                      className="px-2 py-1 rounded-lg border border-slate-300 bg-white font-bold text-slate-800 text-[11px] cursor-pointer"
+                                    >
+                                      <option value="Initiated">Initiated</option>
+                                      <option value="Processing">Processing</option>
+                                      <option value="Credit">Credit</option>
+                                    </select>
+                                  </td>
+                                  <td className="py-2.5 px-3 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteRefund(item.id)}
+                                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                      title="Delete refund"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
                     </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[10px] font-bold uppercase text-slate-500">Reference ID</label>
-                      <input
-                        type="text"
-                        value={refundDraft.refundReference}
-                        onChange={(e) =>
-                          setRefundDraft((prev) => ({ ...prev, refundReference: e.target.value }))
-                        }
-                        className="p-2.5 rounded-lg border border-slate-300 bg-white font-mono text-slate-800"
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[10px] font-bold uppercase text-slate-500">Remark / Note</label>
-                      <input
-                        type="text"
-                        value={refundDraft.refundNote}
-                        onChange={(e) =>
-                          setRefundDraft((prev) => ({ ...prev, refundNote: e.target.value }))
-                        }
-                        className="p-2.5 rounded-lg border border-slate-300 bg-white text-slate-800"
-                      />
-                    </div>
-                    <div className="sm:col-span-2 lg:col-span-4 flex justify-end pt-1">
-                      <button
-                        type="submit"
-                        disabled={isSaving}
-                        className="px-5 py-2 rounded-xl bg-[#2271b1] hover:bg-[#135e96] text-white font-bold text-xs cursor-pointer flex items-center gap-1.5"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Save Refund Settings</span>
-                      </button>
-                    </div>
-                  </form>
-                </div>
+                  );
+                })()}
               </div>
             );
           })()}
@@ -1983,6 +2169,26 @@ export default function AdminPortal({
                 <label className="flex items-center gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
+                    checked={Boolean(draftSettings.importantTickerEnabled)}
+                    onChange={(e) =>
+                      setDraftSettings((prev) => ({
+                        ...prev,
+                        importantTickerEnabled: e.target.checked,
+                      }))
+                    }
+                    className="w-4 h-4 accent-[#2271b1]"
+                  />
+                  <div>
+                    <span className="font-bold text-slate-900 block">Show Important Announcement Ticker</span>
+                    <span className="text-slate-500">
+                      Displays the scrolling Important Announcement ticker bar (email reminder, West Bengal ledger &amp; View Milestone) below the header.
+                    </span>
+                  </div>
+                </label>
+
+                <label className="flex items-center gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
                     checked={draftSettings.announcementEnabled}
                     onChange={(e) =>
                       setDraftSettings((prev) => ({
@@ -2041,6 +2247,156 @@ export default function AdminPortal({
                   </button>
                 </div>
               </div>
+
+              {/* Tier Upgrade / Downgrade Request Control */}
+              {(() => {
+                const tierCfg = draftSettings.tierChangeConfig || DEFAULT_TIER_CHANGE_CONFIG;
+                const req = tierCfg.tierRequest;
+                return (
+                  <div className="mt-4 pt-5 border-t border-slate-200 flex flex-col gap-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-base font-bold text-slate-900">
+                          Tier Upgrade / Downgrade Request Control
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          Control whether operators can submit a Tier Upgrade / Downgrade request on the Upgrade Tier tab.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={async () => {
+                          const nextTierCfg = {
+                            ...tierCfg,
+                            allowTierChangeRequest: !tierCfg.allowTierChangeRequest,
+                          };
+                          const nextState = { ...draftSettings, tierChangeConfig: nextTierCfg };
+                          setDraftSettings(nextState);
+                          await persistSettings(
+                            nextState,
+                            nextTierCfg.allowTierChangeRequest
+                              ? 'Enabled Tier Change Request Button'
+                              : 'Disabled Tier Change Request Button'
+                          );
+                        }}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0 ${
+                          tierCfg.allowTierChangeRequest
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            : 'bg-slate-200 hover:bg-slate-300 text-slate-800'
+                        }`}
+                      >
+                        <Power className="w-3.5 h-3.5" />
+                        <span>
+                          {tierCfg.allowTierChangeRequest ? 'Request Button: ON' : 'Request Button: OFF'}
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5 text-xs">
+                      <label className="font-bold text-slate-700">Tier Lock Notice Message</label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={tierCfg.tierLockMessage}
+                          onChange={(e) =>
+                            setDraftSettings((prev) => ({
+                              ...prev,
+                              tierChangeConfig: { ...tierCfg, tierLockMessage: e.target.value },
+                            }))
+                          }
+                          className="flex-1 p-2.5 rounded-xl border border-slate-300 text-slate-900"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => persistSettings(draftSettings, 'Updated Tier Lock Notice Message')}
+                          className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer shrink-0"
+                        >
+                          Save Notice
+                        </button>
+                      </div>
+                    </div>
+
+                    {req && (
+                      <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-col gap-3 text-xs">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <span className="font-bold text-slate-900">
+                            Submitted Tier Request: {req.requestedType} ({req.id})
+                          </span>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] ${
+                              req.status === 'Approved'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : req.status === 'Rejected'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-200 text-amber-950'
+                            }`}
+                          >
+                            {req.status}
+                          </span>
+                        </div>
+                        <p className="text-slate-700">
+                          <strong>Reason:</strong> {req.reason} <span className="text-slate-400">({req.submittedAt})</span>
+                        </p>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={tierAdminNote}
+                            onChange={(e) => setTierAdminNote(e.target.value)}
+                            placeholder="Optional admin decision note..."
+                            className="flex-1 p-2 rounded-lg border border-slate-300 bg-white text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextState = {
+                                ...draftSettings,
+                                tierChangeConfig: {
+                                  ...tierCfg,
+                                  tierRequest: {
+                                    ...req,
+                                    status: 'Approved' as const,
+                                    adminNote: tierAdminNote.trim() || 'Request approved by Admin.',
+                                  },
+                                },
+                              };
+                              setDraftSettings(nextState);
+                              setTierAdminNote('');
+                              await persistSettings(nextState, `Approved tier request ${req.id}`);
+                            }}
+                            className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextState = {
+                                ...draftSettings,
+                                tierChangeConfig: {
+                                  ...tierCfg,
+                                  tierRequest: {
+                                    ...req,
+                                    status: 'Rejected' as const,
+                                    adminNote: tierAdminNote.trim() || 'Request declined by Admin.',
+                                  },
+                                },
+                              };
+                              setDraftSettings(nextState);
+                              setTierAdminNote('');
+                              await persistSettings(nextState, `Rejected tier request ${req.id}`);
+                            }}
+                            className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 
