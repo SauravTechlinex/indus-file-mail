@@ -782,6 +782,13 @@ export default function OpeningScheduleView({ selectedItem, onBack, onContactAdm
                     </strong>{' '}
                     until the 26-month mark ({formatShortDate(target26Date)}).
                   </p>
+
+                  <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center gap-2.5 text-xs sm:text-sm text-emerald-100">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+                    <span>
+                      <strong className="text-emerald-300">Note:</strong> The work is progressing on time, so please wait, or check the timeline.
+                    </span>
+                  </div>
                 </div>
               );
             })()}
