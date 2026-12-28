@@ -4,9 +4,10 @@ interface IndiaGovEmblemProps {
   className?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   showText?: boolean;
+  stateName?: string;
 }
 
-export default function IndiaGovEmblem({ className = '', size = 'md', showText = true }: IndiaGovEmblemProps) {
+export default function IndiaGovEmblem({ className = '', size = 'md', showText = true, stateName = 'West Bengal' }: IndiaGovEmblemProps) {
   // Sizing definitions to balance perfectly next to the company logo
   const sizeClasses = {
     sm: { height: 'h-10', width: 'w-8', textClass: 'text-[9px] tracking-wide' },
@@ -40,7 +41,7 @@ export default function IndiaGovEmblem({ className = '', size = 'md', showText =
             Government of India
           </span>
           <span className="text-[10px] font-mono font-bold text-[#E87A15] tracking-[0.05em] uppercase mt-0.5">
-            West Bengal State Authority
+            {stateName} State Authority
           </span>
         </div>
       )}

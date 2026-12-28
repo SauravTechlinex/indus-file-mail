@@ -1291,7 +1291,7 @@ export default function App() {
               <IndusLogo size="md" />
               <div className="hidden min-[480px]:block h-8 w-[1px] bg-slate-200" />
               {/* Government State Emblem Logo */}
-              <IndiaGovEmblem size="md" />
+              <IndiaGovEmblem size="md" stateName={selectedState} />
             </div>
 
             {/* Indian State Selector Dropdown */}
