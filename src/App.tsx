@@ -305,7 +305,7 @@ export default function App() {
 
     const syncSiteStatus = async () => {
       try {
-        const res = await fetch('/api/site/status', { cache: 'no-store' });
+        const res = await fetch(`/api/site/status?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) {
           if (statusPoll) {
             clearInterval(statusPoll);

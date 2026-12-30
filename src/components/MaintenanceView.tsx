@@ -20,30 +20,30 @@ export default function MaintenanceView({ siteSettings, countryName, onBack }: M
       </div>
 
       {/* Top Global Header Bar (No West Bengal / State Authority header) */}
-      <header className="w-full border-b border-slate-800 bg-slate-950 text-white relative z-10">
+      <header className="w-full border-b border-slate-200/80 bg-white/95 backdrop-blur-md text-slate-900 relative z-10 shadow-2xs">
         <div className="max-w-5xl mx-auto px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
-            <IndusLogo className="h-8" />
-            <div className="hidden sm:flex flex-col border-l border-slate-800 pl-3">
-              <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-400">
+            <IndusLogo size="sm" />
+            <div className="hidden sm:flex flex-col border-l border-slate-200 pl-3.5">
+              <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#007a3e]">
                 Global Operator Network
               </span>
-              <span className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-[#007a3e]" />
                 {countryName ? `Region: ${countryName}` : 'Scheduled Maintenance'}
               </span>
             </div>
           </div>
           <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[11px] font-bold text-amber-300 shrink-0">
-              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800 shrink-0">
+              <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
               <span>Maintenance In Progress</span>
             </div>
             {onBack && (
               <button
                 type="button"
                 onClick={onBack}
-                className="px-3.5 py-1.5 rounded-xl bg-white text-slate-900 hover:bg-emerald-50 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                className="px-3.5 py-1.5 rounded-xl bg-slate-900 text-white hover:bg-[#007a3e] text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Change Country</span>
