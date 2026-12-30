@@ -1,15 +1,16 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { ShieldCheck, RefreshCw, Lock, Database, Server, Sparkles } from 'lucide-react';
+import { ShieldCheck, RefreshCw, Lock, Database, Server, Sparkles, ArrowLeft, Globe } from 'lucide-react';
 import IndusLogo from './IndusLogo';
-import IndiaGovEmblem from './IndiaGovEmblem';
 import { SiteSettingsState } from './AdminPortal';
 
 interface MaintenanceViewProps {
   siteSettings: SiteSettingsState;
+  countryName?: string | null;
+  onBack?: () => void;
 }
 
-export default function MaintenanceView({ siteSettings }: MaintenanceViewProps) {
+export default function MaintenanceView({ siteSettings, countryName, onBack }: MaintenanceViewProps) {
   return (
     <div className="min-h-screen bg-white text-slate-900 flex flex-col relative overflow-x-hidden">
       {/* Subtle Clean Background Pattern */}
@@ -18,17 +19,36 @@ export default function MaintenanceView({ siteSettings }: MaintenanceViewProps) 
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[900px] h-[300px] bg-gradient-to-b from-emerald-50/80 to-transparent blur-3xl" />
       </div>
 
-      {/* Top Official Header Bar */}
-      <header className="w-full border-b border-slate-200/80 bg-white/95 backdrop-blur-md relative z-10">
-        <div className="max-w-5xl mx-auto px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+      {/* Top Global Header Bar (No West Bengal / State Authority header) */}
+      <header className="w-full border-b border-slate-800 bg-slate-950 text-white relative z-10">
+        <div className="max-w-5xl mx-auto px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
             <IndusLogo className="h-8" />
-            <div className="h-6 w-px bg-slate-200" />
-            <IndiaGovEmblem />
+            <div className="hidden sm:flex flex-col border-l border-slate-800 pl-3">
+              <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-400">
+                Global Operator Network
+              </span>
+              <span className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-emerald-400" />
+                {countryName ? `Region: ${countryName}` : 'Scheduled Maintenance'}
+              </span>
+            </div>
           </div>
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800 shrink-0">
-            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-            <span>Maintenance In Progress</span>
+          <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[11px] font-bold text-amber-300 shrink-0">
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+              <span>Maintenance In Progress</span>
+            </div>
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="px-3.5 py-1.5 rounded-xl bg-white text-slate-900 hover:bg-emerald-50 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Change Country</span>
+              </button>
+            )}
           </div>
         </div>
       </header>

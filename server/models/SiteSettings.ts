@@ -56,6 +56,7 @@ export interface ITierChangeConfig {
 export interface ISiteSettings extends Document {
   key: string;
   maintenanceMode: boolean;
+  maintenanceCountries?: string[];
   maintenanceTitle: string;
   maintenanceMessage: string;
   maintenanceEta: string;
@@ -77,6 +78,7 @@ const SiteSettingsSchema = new Schema<ISiteSettings>(
   {
     key: { type: String, default: 'global', unique: true },
     maintenanceMode: { type: Boolean, default: false },
+    maintenanceCountries: { type: [String], default: ['India'] },
     maintenanceTitle: {
       type: String,
       default: 'Scheduled System & Treasury Maintenance',

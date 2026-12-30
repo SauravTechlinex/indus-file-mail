@@ -131,6 +131,7 @@ export const DEFAULT_TIER_CHANGE_CONFIG: TierChangeConfig = {
 
 export interface SiteSettingsState {
   maintenanceMode: boolean;
+  maintenanceCountries?: string[];
   maintenanceTitle: string;
   maintenanceMessage: string;
   maintenanceEta: string;
@@ -148,8 +149,21 @@ export interface SiteSettingsState {
   updatedAt?: string;
 }
 
+export const MAINTENANCE_COUNTRY_OPTIONS = [
+  'India',
+  'United States (USA)',
+  'Canada',
+  'Europe',
+  'Japan',
+  'South Korea',
+  'Australia',
+  'United Arab Emirates (UAE)',
+  'Singapore',
+];
+
 export const DEFAULT_SITE_SETTINGS: SiteSettingsState = {
   maintenanceMode: false,
+  maintenanceCountries: ['India'],
   maintenanceTitle: 'Scheduled System & Treasury Maintenance',
   maintenanceMessage:
     'The Indus Limited Operator Portal is currently undergoing scheduled security upgrades and treasury ledger synchronization. Normal access will resume shortly.',
@@ -884,12 +898,94 @@ export default function AdminPortal({
                     className="w-4 h-4 accent-rose-600"
                   />
                   <div>
-                    <span className="font-bold text-slate-900 block">Enable Site-Wide Maintenance Mode</span>
+                    <span className="font-bold text-slate-900 block">Enable Country-Specific Maintenance Mode</span>
                     <span className="text-slate-500">
-                      Visitors on all non-admin routes will see the maintenance page below.
+                      The public Home Page stays open. When a user selects any checked country below for login, Maintenance Mode is shown instead of the login form.
                     </span>
                   </div>
                 </label>
+
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-slate-900 block">Countries Under Maintenance</span>
+                      <span className="text-slate-500">
+                        Select which countries should display the Maintenance Mode screen instead of the login page.
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftSettings((prev) => ({
+                            ...prev,
+                            maintenanceCountries: [...MAINTENANCE_COUNTRY_OPTIONS],
+                          }))
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer"
+                      >
+                        Select All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftSettings((prev) => ({
+                            ...prev,
+                            maintenanceCountries: ['India'],
+                          }))
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer"
+                      >
+                        India Only
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftSettings((prev) => ({
+                            ...prev,
+                            maintenanceCountries: [],
+                          }))
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {MAINTENANCE_COUNTRY_OPTIONS.map((country) => {
+                      const selectedList = draftSettings.maintenanceCountries || ['India'];
+                      const isChecked = selectedList.includes(country);
+                      return (
+                        <label
+                          key={country}
+                          className={`flex items-center gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                            isChecked
+                              ? 'bg-rose-50 border-rose-300 text-rose-950 font-bold'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              const current = draftSettings.maintenanceCountries || ['India'];
+                              const nextList = e.target.checked
+                                ? Array.from(new Set([...current, country]))
+                                : current.filter((c) => c !== country);
+                              setDraftSettings((prev) => ({
+                                ...prev,
+                                maintenanceCountries: nextList,
+                              }));
+                            }}
+                            className="w-4 h-4 accent-rose-600"
+                          />
+                          <span className="text-xs">{country}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 <div className="flex flex-col gap-1.5">
                   <label className="font-bold text-slate-700">Maintenance Headline</label>

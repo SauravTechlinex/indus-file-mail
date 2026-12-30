@@ -37,6 +37,7 @@ const DEFAULT_TIER_CHANGE_CONFIG = {
 // In-memory fallback when MongoDB is not connected
 let memorySettings = {
   maintenanceMode: false,
+  maintenanceCountries: ['India'],
   maintenanceTitle: 'Scheduled System & Treasury Maintenance',
   maintenanceMessage:
     'The Indus Limited Operator Portal is currently undergoing scheduled security upgrades and treasury ledger synchronization. Normal access will resume shortly.',
@@ -121,6 +122,7 @@ export async function getSiteStatusHandler(_req: Request, res: Response): Promis
         success: true,
         settings: {
           maintenanceMode: settings.maintenanceMode,
+          maintenanceCountries: Array.isArray(settings.maintenanceCountries) ? settings.maintenanceCountries : ['India'],
           maintenanceTitle: settings.maintenanceTitle,
           maintenanceMessage: settings.maintenanceMessage,
           maintenanceEta: settings.maintenanceEta,
@@ -150,6 +152,9 @@ export async function getSiteStatusHandler(_req: Request, res: Response): Promis
 router.put('/settings', requireAdminAuth, async (req: Request, res: Response): Promise<void> => {
   const payload = {
     maintenanceMode: Boolean(req.body?.maintenanceMode),
+    maintenanceCountries: Array.isArray(req.body?.maintenanceCountries)
+      ? req.body.maintenanceCountries.map(String)
+      : memorySettings.maintenanceCountries,
     maintenanceTitle: String(req.body?.maintenanceTitle || memorySettings.maintenanceTitle),
     maintenanceMessage: String(req.body?.maintenanceMessage || memorySettings.maintenanceMessage),
     maintenanceEta: String(req.body?.maintenanceEta || memorySettings.maintenanceEta),

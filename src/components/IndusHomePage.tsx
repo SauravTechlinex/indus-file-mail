@@ -23,7 +23,7 @@ interface IndusHomePageProps {
   onGoToLogin: () => void;
 }
 
-type CountryKey = 'all' | 'usa' | 'canada' | 'europe' | 'japan' | 'south_korea' | 'australia' | 'india';
+type CountryKey = 'all' | 'usa' | 'canada' | 'europe' | 'japan' | 'south_korea' | 'australia' | 'uae' | 'singapore' | 'india';
 
 interface CountryServiceInfo {
   id: Exclude<CountryKey, 'all'>;
@@ -151,6 +151,42 @@ const COUNTRIES_DATA: CountryServiceInfo[] = [
     services: ['Luxury Venues', 'Cold-Chain Parks', 'Statutory Compliance'],
   },
   {
+    id: 'uae',
+    name: 'United Arab Emirates (UAE)',
+    flag: '🇦🇪',
+    headquarters: 'Abu Dhabi (Capital Main Office)',
+    tagline: 'Ultra-Modern Emirates & Global Luxury Hubs',
+    badge: 'Middle East HQ',
+    accentGradient: 'from-emerald-600 to-amber-600',
+    pillBg: 'bg-amber-50 text-amber-800 border-amber-200',
+    locationsLabel: 'Major Cities',
+    locations: [
+      { name: 'Abu Dhabi (HQ)', detail: 'Capital Main Office • Financial Free Zone' },
+      { name: 'Dubai', detail: 'Downtown • Marina • Luxury Hospitality' },
+      { name: 'Sharjah', detail: 'Commercial & Cultural Corridor' },
+      { name: 'Al Ain', detail: 'Oasis & Infrastructure Hub' },
+    ],
+    services: ['Luxury Hospitality', 'Smart 5G & Fiber', 'Mega Mall Fitouts'],
+  },
+  {
+    id: 'singapore',
+    name: 'Singapore',
+    flag: '🇸🇬',
+    headquarters: 'Singapore (Capital Main Office)',
+    tagline: 'Global Financial & Smart City-State Hub',
+    badge: 'ASEAN Developed Hub',
+    accentGradient: 'from-rose-600 to-red-700',
+    pillBg: 'bg-rose-50 text-rose-800 border-rose-200',
+    locationsLabel: 'Key Districts',
+    locations: [
+      { name: 'Singapore (HQ)', detail: 'Capital Main Office • Central Business District' },
+      { name: 'Marina Bay', detail: 'Luxury Venues & Financial Core' },
+      { name: 'Jurong', detail: 'Innovation & Industrial District' },
+      { name: 'Changi', detail: 'Aviation & Cold-Chain Logistics' },
+    ],
+    services: ['Treasury & FinTech', 'Smart 5G Nodes', 'Luxury Retail'],
+  },
+  {
     id: 'india',
     name: 'Asia — India',
     flag: '🇮🇳',
@@ -198,6 +234,14 @@ const GLOBAL_COMPANIES_TICKER = [
   { flag: '🇦🇺', country: 'Australia', name: 'Optus', sector: 'Telecom' },
   { flag: '🇦🇺', country: 'Australia', name: 'Scentre Group (Westfield AU)', sector: 'Malls' },
   { flag: '🇦🇺', country: 'Australia', name: 'Vicinity Centres (Chadstone)', sector: 'Malls' },
+  { flag: '🇦🇪', country: 'UAE', name: 'e& (Etisalat)', sector: 'Telecom' },
+  { flag: '🇦🇪', country: 'UAE', name: 'du Telecom', sector: 'Telecom' },
+  { flag: '🇦🇪', country: 'UAE', name: 'Dubai Mall (Emaar)', sector: 'Malls' },
+  { flag: '🇦🇪', country: 'UAE', name: 'Mall of the Emirates', sector: 'Malls' },
+  { flag: '🇸🇬', country: 'Singapore', name: 'Singtel', sector: 'Telecom' },
+  { flag: '🇸🇬', country: 'Singapore', name: 'StarHub', sector: 'Telecom' },
+  { flag: '🇸🇬', country: 'Singapore', name: 'Marina Bay Sands Shoppes', sector: 'Malls' },
+  { flag: '🇸🇬', country: 'Singapore', name: 'VivoCity Singapore', sector: 'Malls' },
   { flag: '🇮🇳', country: 'India', name: 'Reliance Jio', sector: 'Telecom' },
   { flag: '🇮🇳', country: 'India', name: 'Bharti Airtel', sector: 'Telecom' },
   { flag: '🇮🇳', country: 'India', name: 'Quest Mall Kolkata', sector: 'Malls' },
@@ -243,6 +287,16 @@ const ALL_CITIES_LIST = [
   { country: 'Australia', flag: '🇦🇺', city: 'Melbourne', region: 'Victoria', isHq: false },
   { country: 'Australia', flag: '🇦🇺', city: 'Brisbane', region: 'Queensland', isHq: false },
   { country: 'Australia', flag: '🇦🇺', city: 'Perth', region: 'Western Australia', isHq: false },
+  // United Arab Emirates (4)
+  { country: 'United Arab Emirates (UAE)', flag: '🇦🇪', city: 'Abu Dhabi', region: 'Capital Main Office (HQ)', isHq: true },
+  { country: 'United Arab Emirates (UAE)', flag: '🇦🇪', city: 'Dubai', region: 'Dubai Emirate • Global Commercial Hub', isHq: false },
+  { country: 'United Arab Emirates (UAE)', flag: '🇦🇪', city: 'Sharjah', region: 'Sharjah Emirate', isHq: false },
+  { country: 'United Arab Emirates (UAE)', flag: '🇦🇪', city: 'Al Ain', region: 'Abu Dhabi Region', isHq: false },
+  // Singapore (4)
+  { country: 'Singapore', flag: '🇸🇬', city: 'Singapore', region: 'Capital Main Office (HQ) • CBD', isHq: true },
+  { country: 'Singapore', flag: '🇸🇬', city: 'Marina Bay', region: 'Central Region', isHq: false },
+  { country: 'Singapore', flag: '🇸🇬', city: 'Jurong', region: 'West Region • Innovation Hub', isHq: false },
+  { country: 'Singapore', flag: '🇸🇬', city: 'Changi', region: 'East Region • Logistics Hub', isHq: false },
   // Asia — India (6)
   { country: 'Asia — India', flag: '🇮🇳', city: 'New Delhi', region: 'Delhi NCR • Capital Main Office (HQ)', isHq: true },
   { country: 'Asia — India', flag: '🇮🇳', city: 'Kolkata', region: 'West Bengal', isHq: false },
@@ -369,7 +423,7 @@ export default function IndusHomePage({ onGoToLogin }: IndusHomePageProps) {
                 <span className="text-[11px] font-semibold text-slate-500">Coordinates</span>
               </div>
               <div>
-                <span className="text-xl sm:text-2xl font-black text-[#007a3e] font-mono block">35+</span>
+                <span className="text-xl sm:text-2xl font-black text-[#007a3e] font-mono block">45+</span>
                 <span className="text-[11px] font-semibold text-slate-500">Cities</span>
               </div>
               <div>
@@ -460,8 +514,8 @@ export default function IndusHomePage({ onGoToLogin }: IndusHomePageProps) {
                 <TrendingUp className="w-5 h-5" />
               </div>
               <div>
-                <span className="text-xs font-bold text-slate-900 block">85% Milestone</span>
-                <span className="text-[10px] text-slate-500">18–26 Mo. Roadmap</span>
+                <span className="text-xs font-bold text-slate-900 block">9 Global Regions</span>
+                <span className="text-[10px] text-slate-500">45+ Active Cities</span>
               </div>
             </motion.div>
           </div>
@@ -520,7 +574,7 @@ export default function IndusHomePage({ onGoToLogin }: IndusHomePageProps) {
               className="px-5 py-3 rounded-2xl bg-slate-900 hover:bg-[#007a3e] text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer flex items-center gap-2 self-start lg:self-auto active:scale-95 shrink-0"
             >
               <Globe className="w-4 h-4 text-emerald-400" />
-              <span>View All Cities ({ALL_CITIES_LIST.length}+ Cities &amp; 7 Countries)</span>
+              <span>View All Cities ({ALL_CITIES_LIST.length}+ Cities &amp; 9 Countries)</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </motion.div>
@@ -736,7 +790,7 @@ export default function IndusHomePage({ onGoToLogin }: IndusHomePageProps) {
                   Complete Global Directory
                 </span>
                 <h3 className="text-lg sm:text-xl font-display font-bold text-slate-900">
-                  All Active Cities &amp; Countries ({ALL_CITIES_LIST.length} Cities • 7 Regions)
+                  All Active Cities &amp; Countries ({ALL_CITIES_LIST.length} Cities • 9 Regions)
                 </h3>
               </div>
               <button

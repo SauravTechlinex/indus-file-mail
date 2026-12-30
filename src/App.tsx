@@ -1198,12 +1198,7 @@ export default function App() {
     );
   }
 
-  // Site-Wide Maintenance Mode Gate (User Portal only; /admin stays accessible via direct URL)
-  if (siteSettings.maintenanceMode) {
-    return <MaintenanceView siteSettings={siteSettings} />;
-  }
-
-  // Public Indus Home Page (shown first before user clicks Operator Login)
+  // Public Indus Home Page stays open even when maintenance mode is active
   if (!isLoggedIn && !showLoginPage) {
     return (
       <IndusHomePage
@@ -1216,6 +1211,35 @@ export default function App() {
             window.scrollTo({ top: 0, behavior: 'instant' });
           }
         }}
+      />
+    );
+  }
+
+  // Country-specific Maintenance Mode Gate:
+  // Shown after selecting a country under maintenance (instead of the login page),
+  // or if an already logged-in India operator has India in maintenance.
+  const activeMaintenanceCountries = siteSettings.maintenanceCountries || ['India'];
+  const isSelectedCountryInMaintenance =
+    Boolean(siteSettings.maintenanceMode) &&
+    Boolean(selectedLoginCountry) &&
+    activeMaintenanceCountries.includes(selectedLoginCountry as string);
+  const isLoggedInPortalInMaintenance =
+    Boolean(siteSettings.maintenanceMode) &&
+    isLoggedIn &&
+    activeMaintenanceCountries.includes('India');
+
+  if (isSelectedCountryInMaintenance || isLoggedInPortalInMaintenance) {
+    return (
+      <MaintenanceView
+        siteSettings={siteSettings}
+        countryName={selectedLoginCountry || 'India'}
+        onBack={
+          !isLoggedIn
+            ? () => {
+                setSelectedLoginCountry(null);
+              }
+            : undefined
+        }
       />
     );
   }
@@ -1569,6 +1593,14 @@ export default function App() {
                   <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
                     Choose your operating country or region to proceed to the Indus Limited Operator Login page.
                   </p>
+                  {siteSettings.maintenanceMode && activeMaintenanceCountries.length > 0 && (
+                    <div className="mx-auto mt-1 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
+                      <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                      <span>
+                        Maintenance active in: {activeMaintenanceCountries.join(', ')}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -1580,26 +1612,58 @@ export default function App() {
                     { name: 'Japan', flag: '🇯🇵', hq: 'Tokyo (Capital HQ)' },
                     { name: 'South Korea', flag: '🇰🇷', hq: 'Seoul (Capital HQ)' },
                     { name: 'Australia', flag: '🇦🇺', hq: 'Canberra (Capital HQ)' },
-                  ].map((country) => (
-                    <button
-                      key={country.name}
-                      type="button"
-                      onClick={() => {
-                        setLoginError('');
-                        setSelectedLoginCountry(country.name);
-                      }}
-                      className="p-4 rounded-2xl bg-slate-50/80 hover:bg-emerald-50/70 border border-slate-200 hover:border-emerald-400 text-left transition-all cursor-pointer flex items-center gap-3.5 group active:scale-[0.98]"
-                    >
-                      <span className="text-2xl shrink-0">{country.flag}</span>
-                      <div className="min-w-0 flex-1">
-                        <span className="text-sm font-bold text-slate-900 group-hover:text-[#007a3e] block truncate">
-                          {country.name}
-                        </span>
-                        <span className="text-[11px] text-slate-500 block truncate">{country.hq}</span>
-                      </div>
-                      <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-[#007a3e] group-hover:translate-x-0.5 transition-all shrink-0" />
-                    </button>
-                  ))}
+                    { name: 'United Arab Emirates (UAE)', flag: '🇦🇪', hq: 'Abu Dhabi (Capital HQ) • Dubai' },
+                    { name: 'Singapore', flag: '🇸🇬', hq: 'Singapore (Capital HQ)' },
+                  ].map((country) => {
+                    const isUnderMaintenance =
+                      Boolean(siteSettings.maintenanceMode) &&
+                      activeMaintenanceCountries.includes(country.name);
+                    return (
+                      <button
+                        key={country.name}
+                        type="button"
+                        onClick={() => {
+                          setLoginError('');
+                          setSelectedLoginCountry(country.name);
+                        }}
+                        className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-center gap-3.5 group active:scale-[0.98] ${
+                          isUnderMaintenance
+                            ? 'bg-amber-50/70 hover:bg-amber-100/70 border-amber-300'
+                            : 'bg-slate-50/80 hover:bg-emerald-50/70 border-slate-200 hover:border-emerald-400'
+                        }`}
+                      >
+                        <span className="text-2xl shrink-0">{country.flag}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`text-sm font-bold block truncate ${
+                                isUnderMaintenance
+                                  ? 'text-amber-950'
+                                  : 'text-slate-900 group-hover:text-[#007a3e]'
+                              }`}
+                            >
+                              {country.name}
+                            </span>
+                          </div>
+                          {isUnderMaintenance ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-800 mt-0.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                              Under Maintenance
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-slate-500 block truncate">{country.hq}</span>
+                          )}
+                        </div>
+                        <ArrowRight
+                          className={`w-4 h-4 group-hover:translate-x-0.5 transition-all shrink-0 ${
+                            isUnderMaintenance
+                              ? 'text-amber-600'
+                              : 'text-slate-300 group-hover:text-[#007a3e]'
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </motion.div>
